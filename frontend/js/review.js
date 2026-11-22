@@ -1141,7 +1141,7 @@ const Review = {
                     ctx.lineWidth = Math.max(2, Math.round(origW / 300));
                     ctx.setLineDash([8, 6]);
                     ctx.strokeRect(env.xmin - 4, env.ymin - 4, rw + 8, rh + 8);
-                    
+
                     // Region label banner
                     const regLabel = `[ ${region.label || 'Crack Region'} ]`;
                     ctx.font = `bold ${Math.max(12, Math.round(origW * 0.018))}px "Montserrat", sans-serif`;
@@ -1277,7 +1277,7 @@ const Review = {
         try {
             const res = await window.Api.updateReportStatus(reportId, targetStatus, reason);
             window.App.showToast(`Lifecycle status updated: ${res.report.status}`);
-            
+
             // Reload report to refresh indicators
             await this.loadReportForReview(reportId);
 
@@ -1381,7 +1381,7 @@ const Review = {
 
             await window.Api.updateReportStatus(reportId, 'Resolved', resolutionNotes);
             window.App?.showToast("Case successfully marked RESOLVED. Defect record is now closed and read-only.");
-            
+
             await this.loadReportForReview(reportId);
 
             if (window.Dashboard) {
@@ -1500,11 +1500,11 @@ const Review = {
         let mergedChecklist = [];
         if (savedList.length > 0) {
             mergedChecklist = savedList.map((item, i) => {
-                const text = item.text || item.label || (defaultLabels[i] || `Objective ${i+1}`);
+                const text = item.text || item.label || (defaultLabels[i] || `Objective ${i + 1}`);
                 const isCompleted = Boolean(item.completed || item.checked || item.status === 'completed');
                 const isNa = Boolean(item.is_na || item.status === 'not_applicable');
                 return {
-                    id: item.id || `obj_${i+1}`,
+                    id: item.id || `obj_${i + 1}`,
                     text,
                     label: text,
                     completed: isCompleted,
@@ -1521,7 +1521,7 @@ const Review = {
             });
         } else {
             mergedChecklist = defaultLabels.map((label, i) => ({
-                id: `obj_${i+1}`,
+                id: `obj_${i + 1}`,
                 text: label,
                 label,
                 completed: false,
@@ -1859,6 +1859,38 @@ const Review = {
         }
     },
 
+    MEASUREMENT_METHODS_BY_CLASS: {
+        pothole: [
+            'Straightedge & Depth Gauge',
+            'Measuring Tape & Calibrated Rod',
+            'Optical / Laser Depth Meter',
+            'Other Documented Method'
+        ],
+        crack: [
+            'Crack Comparator Card',
+            'Optical Crack Microscope / Caliper',
+            'Feeler Gauge & Measuring Tape',
+            'Other Documented Method'
+        ],
+        surface: [
+            'Measuring Wheel / Tape Grid',
+            'Laser Distance Meter',
+            'Visual Surface Extent Survey',
+            'Other Documented Method'
+        ]
+    },
+
+    updateMeasurementMethodOptions(defectClass, selectedValue = null) {
+        const methodSelect = document.getElementById('measMethod');
+        if (!methodSelect) return;
+        const val = (defectClass || 'pothole').toLowerCase();
+        const key = val === 'pothole' ? 'pothole' : (val === 'crack' ? 'crack' : 'surface');
+        const options = this.MEASUREMENT_METHODS_BY_CLASS[key] || this.MEASUREMENT_METHODS_BY_CLASS.pothole;
+        const list = (selectedValue && !options.includes(selectedValue)) ? [selectedValue, ...options] : options;
+        methodSelect.innerHTML = list.map(opt => `<option value="${opt}">${opt}</option>`).join('');
+        methodSelect.value = selectedValue && list.includes(selectedValue) ? selectedValue : list[0];
+    },
+
     initMeasurementsForm() {
         const classSelect = document.getElementById('measDefectClass');
         const potholeFields = document.getElementById('measPotholeFields');
@@ -1868,10 +1900,24 @@ const Review = {
         if (classSelect) {
             classSelect.addEventListener('change', () => {
                 const val = classSelect.value.toLowerCase();
-                if (potholeFields) potholeFields.style.display = val === 'pothole' ? 'flex' : 'none';
-                if (crackFields) crackFields.style.display = val === 'crack' ? 'flex' : 'none';
-                if (surfaceFields) surfaceFields.style.display = val.includes('surface') ? 'flex' : 'none';
+                const isPothole = val === 'pothole';
+                const isCrack = val === 'crack';
+                const isSurface = val.includes('surface');
+                if (potholeFields) {
+                    potholeFields.classList.toggle('hidden', !isPothole);
+                    potholeFields.style.display = isPothole ? 'flex' : 'none';
+                }
+                if (crackFields) {
+                    crackFields.classList.toggle('hidden', !isCrack);
+                    crackFields.style.display = isCrack ? 'flex' : 'none';
+                }
+                if (surfaceFields) {
+                    surfaceFields.classList.toggle('hidden', !isSurface);
+                    surfaceFields.style.display = isSurface ? 'flex' : 'none';
+                }
+                this.updateMeasurementMethodOptions(classSelect.value);
             });
+            this.updateMeasurementMethodOptions(classSelect.value);
         }
 
         const btnSave = document.getElementById('btnSaveMeasurements');
@@ -1906,14 +1952,18 @@ const Review = {
                     const width = parseFloat(document.getElementById('measCrackWidth')?.value);
                     const length = parseFloat(document.getElementById('measCrackLength')?.value);
                     const unit = document.getElementById('measCrackUnit')?.value || 'mm';
+                    const crackType = document.getElementById('measCrackType')?.value || 'Longitudinal';
                     if (!isNaN(width)) payload.crack_width = width;
                     if (!isNaN(length)) payload.crack_length = length;
+                    payload.crack_type = crackType;
                     payload.unit = unit;
                 } else {
                     const area = parseFloat(document.getElementById('measSurfaceArea')?.value);
                     const span = parseFloat(document.getElementById('measSurfaceSpan')?.value);
+                    const subtype = document.getElementById('measSurfaceSubtype')?.value || 'Raveling / Weathering';
                     if (!isNaN(area)) payload.area = area;
                     if (!isNaN(span)) payload.length = span;
+                    payload.distress_subtype = subtype;
                     payload.unit = 'm';
                 }
 
@@ -1926,9 +1976,7 @@ const Review = {
 
                     if (this.activeReportData?.report?.metadata) {
                         this.activeReportData.report.metadata.physical_measurements = resp.physical_measurements;
-                        if (resp.engineering_assessment) {
-                            this.activeReportData.report.metadata.physical_engineering_assessment = resp.engineering_assessment;
-                        }
+                        this.activeReportData.report.metadata.physical_engineering_assessment = resp.engineering_assessment || null;
                     }
                     this.renderDrawerMeasurements();
                 } catch (err) {
@@ -1964,7 +2012,7 @@ const Review = {
                 classSelect.value = pRec.defect_type || 'Pothole';
                 classSelect.dispatchEvent(new Event('change'));
             }
-            if (document.getElementById('measMethod')) document.getElementById('measMethod').value = m.method || pRec.method || 'Straightedge & Depth Gauge';
+            this.updateMeasurementMethodOptions(pRec.defect_type || 'Pothole', m.method || pRec.method || null);
             if (document.getElementById('measNotes')) document.getElementById('measNotes').value = pRec.notes || '';
 
             if (pRec.defect_type === 'Pothole') {
@@ -1973,9 +2021,14 @@ const Review = {
                 if (document.getElementById('measPotholeWidth')) document.getElementById('measPotholeWidth').value = m.width_raw ?? '';
                 if (document.getElementById('measPotholeUnit')) document.getElementById('measPotholeUnit').value = m.unit || 'mm';
             } else if (pRec.defect_type === 'Crack') {
+                if (document.getElementById('measCrackType')) document.getElementById('measCrackType').value = m.crack_type || 'Longitudinal';
                 if (document.getElementById('measCrackWidth')) document.getElementById('measCrackWidth').value = m.crack_width_raw ?? '';
                 if (document.getElementById('measCrackLength')) document.getElementById('measCrackLength').value = m.crack_length_raw ?? '';
                 if (document.getElementById('measCrackUnit')) document.getElementById('measCrackUnit').value = m.unit || 'mm';
+            } else {
+                if (document.getElementById('measSurfaceSubtype')) document.getElementById('measSurfaceSubtype').value = m.distress_subtype || 'Raveling / Weathering';
+                if (document.getElementById('measSurfaceArea')) document.getElementById('measSurfaceArea').value = m.area_m2 ?? '';
+                if (document.getElementById('measSurfaceSpan')) document.getElementById('measSurfaceSpan').value = m.length ?? '';
             }
         }
 
@@ -1990,12 +2043,17 @@ const Review = {
             const tsStr = (pRec?.timestamp || fhwa.assessed_at)
                 ? new Date(pRec?.timestamp || fhwa.assessed_at).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short' })
                 : '';
-            const rawDepthStr = (m.max_depth_raw !== undefined && m.max_depth_raw !== null && m.unit && m.unit !== 'mm')
-                ? ` (${m.max_depth_raw} ${m.unit})`
-                : '';
+            const isCrackRule = fhwa.measured_width_mm !== undefined;
+            const dimBadge = isCrackRule
+                ? `${fhwa.measured_width_mm} mm mean crack width (${fhwa.crack_type || m.crack_type || 'Crack'})`
+                : `${fhwa.measured_depth_mm} mm${(m.max_depth_raw !== undefined && m.max_depth_raw !== null && m.unit && m.unit !== 'mm') ? ` (${m.max_depth_raw} ${m.unit})` : ''} measured depth`;
             const spanParts = [];
-            if (m.length_mm != null) spanParts.push(`L: ${m.length_mm} mm`);
-            if (m.width_mm != null) spanParts.push(`W: ${m.width_mm} mm`);
+            if (!isCrackRule) {
+                if (m.length_mm != null) spanParts.push(`L: ${m.length_mm} mm`);
+                if (m.width_mm != null) spanParts.push(`W: ${m.width_mm} mm`);
+            } else if (m.crack_length_mm != null) {
+                spanParts.push(`Length: ${m.crack_length_mm} mm`);
+            }
             if (badgeEl) badgeEl.textContent = `${fhwa.standard || 'FHWA LTPP'}: ${fhwa.category.toUpperCase()}`;
             const sevColor = fhwa.category === 'High' ? '#dc2626' : (fhwa.category === 'Moderate' ? '#d97706' : '#16a34a');
             bodyEl.innerHTML = `
@@ -2005,11 +2063,11 @@ const Review = {
                             ${fhwa.category} Severity
                         </span>
                         <span style="background:#f1f5f9; color:#475569; font-size:0.72rem; padding:2px 6px; border-radius:4px;">
-                            ${fhwa.measured_depth_mm} mm${rawDepthStr} measured depth
+                            ${dimBadge}
                         </span>
                         ${spanParts.length ? `<span style="background:#f8fafc; color:#475569; font-size:0.72rem; padding:2px 6px; border-radius:4px;">${spanParts.join(' • ')}</span>` : ''}
                     </div>
-                    <span style="font-size:0.74rem; color:#475569;">${fhwa.rule || 'Pothole depth classification: <25mm Low, 25-50mm Moderate, >50mm High'}</span>
+                    <span style="font-size:0.74rem; color:#475569;">${fhwa.rule || 'FHWA LTPP physical severity classification'}</span>
                     <div style="font-size:0.71rem; color:#64748b;">
                         Method: <strong>${methodStr}</strong>${tsStr ? ` • ${tsStr}` : ''}
                     </div>
@@ -2026,13 +2084,13 @@ const Review = {
             bodyEl.innerHTML = `
                 <div style="display:flex; flex-direction:column; gap:0.35rem;">
                     <span style="font-weight:600; color:#0f172a; font-size:0.85rem;">
-                        Width: ${m.crack_width_mm ?? m.crack_width_raw ?? '—'} mm • Length: ${m.crack_length_mm ?? m.crack_length_raw ?? '—'} mm
+                        ${m.crack_type ? `${m.crack_type} • ` : ''}Width: ${m.crack_width_mm ?? m.crack_width_raw ?? '—'} mm • Length: ${m.crack_length_mm ?? m.crack_length_raw ?? '—'} mm
                     </span>
                     <span style="font-size:0.71rem; color:#64748b;">
                         Method: <strong>${methodStr}</strong>${tsStr ? ` • ${tsStr}` : ''}
                     </span>
                     <span style="font-size:0.72rem; color:#64748b;">
-                        Recorded by <strong>${pRec.engineer_name || 'Verified Civil Engineer'}</strong> ${pRec.registration_number ? `(${pRec.registration_number})` : ''}. Physical dimensions preserved without automated severity categorization.
+                        Recorded by <strong>${pRec.engineer_name || 'Verified Civil Engineer'}</strong> ${pRec.registration_number ? `(${pRec.registration_number})` : ''}. Standardized width-only FHWA rule not applicable for this crack type; Engineer judgment governs.
                     </span>
                 </div>
             `;
@@ -2040,17 +2098,17 @@ const Review = {
             const m = pRec.measurements || {};
             const methodStr = m.method || pRec.method || 'Direct Field Measurement';
             const tsStr = pRec.timestamp ? new Date(pRec.timestamp).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short' }) : '';
-            if (badgeEl) badgeEl.textContent = pRec.defect_type || 'Field Measurement';
+            if (badgeEl) badgeEl.textContent = m.distress_subtype || pRec.defect_type || 'Field Measurement';
             bodyEl.innerHTML = `
                 <div style="display:flex; flex-direction:column; gap:0.35rem;">
                     <span style="font-weight:600; color:#0f172a; font-size:0.85rem;">
-                        ${m.area_m2 != null ? `Area: ${m.area_m2} m²` : ''}${m.length != null ? ` • Span: ${m.length} ${m.unit || 'm'}` : ''}
+                        ${m.distress_subtype ? `${m.distress_subtype} • ` : ''}${m.area_m2 != null ? `Area: ${m.area_m2} m²` : ''}${m.length != null ? ` • Span: ${m.length} ${m.unit || 'm'}` : ''}
                     </span>
                     <span style="font-size:0.71rem; color:#64748b;">
                         Method: <strong>${methodStr}</strong>${tsStr ? ` • ${tsStr}` : ''}
                     </span>
                     <span style="font-size:0.72rem; color:#64748b;">
-                        Recorded by <strong>${pRec.engineer_name || 'Verified Civil Engineer'}</strong> ${pRec.registration_number ? `(${pRec.registration_number})` : ''}.
+                        Recorded by <strong>${pRec.engineer_name || 'Verified Civil Engineer'}</strong> ${pRec.registration_number ? `(${pRec.registration_number})` : ''}. Physical extent preserved; no single FHWA numeric severity formula applies to generic surface deterioration.
                     </span>
                 </div>
             `;
@@ -2078,9 +2136,9 @@ const Review = {
             const thumbUrl = window.Api?.resolveImageUrl(img.url) || img.url;
             return `
                 <div class="evidence-thumb-card" data-idx="${idx}" style="cursor:pointer; border:2px solid ${isActive ? '#0284c7' : '#e2e8f0'}; border-radius:6px; overflow:hidden; background:#0f172a; position:relative; aspect-ratio:4/3; transition: transform 0.15s ease;">
-                    <img src="${thumbUrl}" alt="Photo ${idx+1}" style="width:100%; height:100%; object-fit:cover;" onerror="this.parentElement.style.background='#1e293b';">
+                    <img src="${thumbUrl}" alt="Photo ${idx + 1}" style="width:100%; height:100%; object-fit:cover;" onerror="this.parentElement.style.background='#1e293b';">
                     <span style="position:absolute; bottom:2px; left:4px; font-size:0.68rem; color:#ffffff; background:rgba(0,0,0,0.65); padding:1px 5px; border-radius:3px;">
-                        Photo ${idx+1}
+                        Photo ${idx + 1}
                     </span>
                 </div>
             `;

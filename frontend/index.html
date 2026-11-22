@@ -556,7 +556,8 @@
                                 <span style="font-size: 0.75rem; color: #64748b;">Single-use verification</span>
                             </div>
                             <small class="field-help-text" id="twoFactorHelpText">
-                                Enter the 6-digit verification code sent to your email.
+                                Verification code sent. Check your inbox for the email from InfraVision. If you don't
+                                see it, check your Spam or Junk folder.
                             </small>
                         </div>
                         <div class="resend-otp-container"
@@ -744,8 +745,7 @@
                                 <input type="file" id="imageFileInput"
                                     accept="image/png, image/jpeg, image/jpg, image/webp" multiple
                                     class="file-input-hidden">
-                                <input type="file" id="cameraFileInput"
-                                    accept="image/*" capture="environment"
+                                <input type="file" id="cameraFileInput" accept="image/*" capture="environment"
                                     class="file-input-hidden">
                                 <div class="dropzone-content" id="dropzonePrompt">
                                     <div class="upload-icon-circle"><i class='bx bx-camera'></i></div>
@@ -762,6 +762,11 @@
                                         <button type="button" class="btn-micro btn-accent" id="btnSamplePhoto">Load Test
                                             Sample</button>
                                     </div>
+                                    <p class="field-help-text" id="photoCaptureGuidance"
+                                        style="margin-top: 0.55rem; font-size: 0.74rem; color: #64748b;">
+                                        Photo tip: Capture the defect clearly, with good lighting. A close-up can help
+                                        show fine details, while a wider view provides useful context.
+                                    </p>
                                 </div>
                                 <div class="multi-preview-grid hidden" id="multiPreviewGrid">
                                     <!-- Dynamically populated 1 to 3 image preview cards -->
@@ -2006,7 +2011,8 @@
                             <div
                                 style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 1rem; font-size: 0.8rem; margin-bottom: 0.3rem;">
                                 <div><strong id="verifiedSummaryClass" style="color: #0f172a;">—</strong> &middot;
-                                    <strong id="verifiedSummarySeverity" style="color: #0f172a;">—</strong></div>
+                                    <strong id="verifiedSummarySeverity" style="color: #0f172a;">—</strong>
+                                </div>
                                 <div style="color: #64748b; font-size: 0.76rem;">Verified by <span
                                         id="verifiedSummaryReviewer" style="color: #0f172a; font-weight: 600;">—</span>
                                 </div>
@@ -2388,6 +2394,21 @@
                                     <!-- Crack Fields -->
                                     <div id="measCrackFields" class="hidden"
                                         style="display: none; flex-direction: column; gap: 0.5rem;">
+                                        <div>
+                                            <label class="field-label" style="font-size: 0.7rem;">Crack Pattern /
+                                                Type</label>
+                                            <select id="measCrackType" class="field-input"
+                                                style="font-size: 0.78rem; padding: 4px 6px;">
+                                                <option value="Longitudinal" selected>Longitudinal (FHWA LTPP Width
+                                                    Rule)</option>
+                                                <option value="Transverse">Transverse (FHWA LTPP Width Rule)</option>
+                                                <option value="Block">Block Cracking (FHWA LTPP Width Rule)</option>
+                                                <option value="Alligator / Fatigue">Alligator / Fatigue (Engineer
+                                                    Judgment)</option>
+                                                <option value="Structural / Wall">Structural / Wall Crack (Engineer
+                                                    Judgment)</option>
+                                            </select>
+                                        </div>
                                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
                                             <div>
                                                 <label class="field-label" style="font-size: 0.7rem;">Crack
@@ -2420,6 +2441,21 @@
                                     <!-- Surface deterioration Fields -->
                                     <div id="measSurfaceFields" class="hidden"
                                         style="display: none; flex-direction: column; gap: 0.5rem;">
+                                        <div>
+                                            <label class="field-label" style="font-size: 0.7rem;">Physical Distress
+                                                Sub-Type</label>
+                                            <select id="measSurfaceSubtype" class="field-input"
+                                                style="font-size: 0.78rem; padding: 4px 6px;">
+                                                <option value="Raveling / Weathering" selected>Raveling / Weathering
+                                                </option>
+                                                <option value="Bleeding / Flushing">Bleeding / Flushing</option>
+                                                <option value="Polished Aggregate">Polished Aggregate</option>
+                                                <option value="Rutting / Depression">Rutting / Depression</option>
+                                                <option value="Patch Deterioration">Patch Deterioration</option>
+                                                <option value="Concrete Spalling / Scaling">Concrete Spalling / Scaling
+                                                </option>
+                                            </select>
+                                        </div>
                                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
                                             <div>
                                                 <label class="field-label" style="font-size: 0.7rem;">Observed Area

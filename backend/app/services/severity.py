@@ -419,6 +419,48 @@ class SeverityService:
             'is_physical_assessment': True
         }
 
+    @classmethod
+    def assess_crack_fhwa(
+        cls,
+        width_value: Union[int, float],
+        unit: str = 'mm',
+        crack_type: str = 'Longitudinal'
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Evaluates physical engineering severity of pavement cracks based on mean crack width
+        per the FHWA LTPP Distress Identification Manual (5th Rev.):
+        - Applies ONLY to Longitudinal, Transverse, and Block pavement cracks:
+          - Width <= 6 mm              -> 'Low'
+          - 6 mm < Width <= 19 mm      -> 'Moderate'
+          - Width > 19 mm              -> 'High'
+        - Returns None for Fatigue/Alligator or Building/Structural cracks where width-only
+          pavement rules are not applicable.
+        """
+        ct_clean = (crack_type or '').strip()
+        if ct_clean.lower() not in ('longitudinal', 'transverse', 'block'):
+            return None
+
+        width_mm = cls.normalize_measurement(width_value, unit)
+        if width_mm is None:
+            return None
+
+        if width_mm <= 6.0:
+            category = 'Low'
+        elif width_mm <= 19.0:
+            category = 'Moderate'
+        else:
+            category = 'High'
+
+        return {
+            'standard': 'FHWA_LTPP',
+            'rule': f'{ct_clean} crack mean width classification (<=6mm Low, >6-19mm Moderate, >19mm High)',
+            'crack_type': ct_clean,
+            'measured_width_mm': width_mm,
+            'category': category,
+            'physical_severity': category,
+            'is_physical_assessment': True
+        }
+
     # ─────────────────────────────────────────────────────────────
     # BACKWARDS COMPATIBILITY
     # ─────────────────────────────────────────────────────────────

@@ -396,6 +396,97 @@ class EmailService:
             res_fallback['demo_code'] = otp_code
         return res_fallback
 
+    def send_collaboration_invite_email(
+        self,
+        to_email: str,
+        invitee_name: str,
+        inviter_name: str,
+        role: str,
+        report_id: str,
+        location_name: str = 'Monitored Infrastructure',
+    ) -> Dict[str, Any]:
+        """
+        Dispatches a brief inspection collaboration invitation email using the existing
+        ACS Email (HTTPS) or SMTP transport. Never exposes credentials and degrades cleanly
+        in local/testing environments.
+        """
+        is_testing = False
+        try:
+            from flask import current_app
+            if current_app:
+                is_testing = bool(current_app.config.get('TESTING', False))
+        except Exception:
+            pass
+
+        if is_testing or not to_email:
+            return {'delivered': False, 'method': 'skipped_testing' if is_testing else 'missing_recipient'}
+
+        subject = f'InfraVision Inspection Collaboration Invite ({report_id})'
+        text_content = (
+            f"Hello {invitee_name},\n\n"
+            f"{inviter_name} has invited you to collaborate as {role} on defect inspection case {report_id} "
+            f"({location_name}).\n\n"
+            "Sign in to your existing InfraVision Engineer account and open the Inspection Notebook Team tab "
+            "to Accept or Decline this invitation. This invitation expires in 7 days.\n\n"
+            "InfraVision — Civil Infrastructure Defect Monitoring"
+        )
+        html_content = f"""
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
+            <h2 style="margin: 0 0 8px; color: #0f172a; font-size: 20px;">InfraVision Collaboration Invite</h2>
+            <p style="font-size: 14px; color: #334155; line-height: 1.5;">
+                Hello <strong>{invitee_name}</strong>,<br><br>
+                <strong>{inviter_name}</strong> has invited you to join defect inspection case <strong>{report_id}</strong>
+                ({location_name}) as <strong>{role}</strong>.
+            </p>
+            <p style="font-size: 13px; color: #475569; line-height: 1.5;">
+                Sign in with your existing InfraVision Engineer account and open the Inspection Notebook <strong>Team</strong> tab to Accept or Decline.
+                This invitation expires in 7 days.
+            </p>
+        </div>
+        """
+
+        if self.is_acs_configured():
+            try:
+                from azure.communication.email import EmailClient  # type: ignore
+                acs_conn_str = os.getenv('ACS_EMAIL_CONNECTION_STRING', '').strip()
+                acs_sender = os.getenv('ACS_EMAIL_SENDER', '').strip()
+                client = EmailClient.from_connection_string(acs_conn_str)
+                poller = client.begin_send({
+                    'senderAddress': acs_sender,
+                    'recipients': {'to': [{'address': to_email, 'displayName': invitee_name}]},
+                    'content': {'subject': subject, 'plainText': text_content, 'html': html_content},
+                })
+                acs_res = poller.result(timeout=15)
+                status = acs_res.get('status', 'Succeeded') if isinstance(acs_res, dict) else getattr(acs_res, 'status', 'Succeeded')
+                return {'delivered': str(status).lower() != 'failed', 'method': 'azure_communication_services'}
+            except Exception as e:
+                return {'delivered': False, 'method': 'acs_failed', 'error': type(e).__name__}
+
+        if self.is_smtp_configured():
+            try:
+                smtp_host = os.getenv('SMTP_HOST', '').strip()
+                smtp_port = int(os.getenv('SMTP_PORT', '587'))
+                smtp_user = os.getenv('SMTP_USER', '').strip()
+                smtp_password = os.getenv('SMTP_PASSWORD', '').strip()
+                smtp_sender = os.getenv('SMTP_SENDER', '').strip() or smtp_user or 'infravision.system@gmail.com'
+                use_tls = os.getenv('SMTP_USE_TLS', 'True').lower() in ('true', '1', 't')
+                msg = MIMEMultipart('alternative')
+                msg['Subject'] = subject
+                msg['From'] = f"InfraVision Inspections <{smtp_sender}>"
+                msg['To'] = to_email
+                msg.attach(MIMEText(text_content, 'plain'))
+                msg.attach(MIMEText(html_content, 'html'))
+                server = self._open_smtp_connection(smtp_host, smtp_port, use_tls, timeout=10)
+                if smtp_user and smtp_password:
+                    server.login(smtp_user, smtp_password)
+                server.sendmail(smtp_sender, [to_email], msg.as_string())
+                server.quit()
+                return {'delivered': True, 'method': 'smtp'}
+            except Exception as e:
+                return {'delivered': False, 'method': 'smtp_failed', 'error': type(e).__name__}
+
+        return {'delivered': False, 'method': 'email_unconfigured'}
+
 
 # Global singleton instance
 email_service = EmailService()

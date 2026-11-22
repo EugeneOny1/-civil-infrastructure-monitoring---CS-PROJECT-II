@@ -437,7 +437,7 @@ const App = {
                         }
                         const helpEl = document.getElementById('twoFactorHelpText');
                         if (helpEl) {
-                            helpEl.textContent = "Enter the 6-digit verification code sent to your registered email address.";
+                            helpEl.textContent = "Verification code sent. Check your inbox for the email from InfraVision. If you don't see it, check your Spam or Junk folder.";
                         }
                         // Clear input so stale code is never left behind
                         document.getElementById('twoFactorOtpInput').value = '';
@@ -644,7 +644,7 @@ const App = {
                 btnFill.classList.toggle('hidden', !hasFallback);
             }
             if (helpEl) {
-                helpEl.textContent = "Enter the 6-digit verification code sent to your registered email address.";
+                helpEl.textContent = "Verification code sent. Check your inbox for the email from InfraVision. If you don't see it, check your Spam or Junk folder.";
             }
 
             this.startOtpCountdown(data.expires_in_seconds || 300);

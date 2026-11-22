@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from flask import Blueprint, request, jsonify
 from ..models.review import ProfessionalReview
 from ..models.report import InfrastructureReport
@@ -615,6 +615,42 @@ def get_available_engineers(current_user):
     }), 200
 
 
+READ_ONLY_COLLAB_ROLES = {'observer', 'advisory reviewer', 'read-only', 'viewer'}
+
+
+def _check_case_edit_permission(current_user: dict, report: dict) -> tuple:
+    """
+    Server-side inspection case edit guard:
+    - Administrators always have oversight access.
+    - If no Lead Engineer is assigned yet, any verified Engineer may edit/initialize casework.
+    - Once a Lead Engineer is assigned, only the Lead Engineer or an ACCEPTED collaborator
+      with a non-read-only role may edit the Inspection Notebook or record field measurements.
+    """
+    if current_user.get('role') == 'admin':
+        return True, ''
+
+    current_user_id = str(current_user.get('_id') or current_user.get('user_id') or '')
+    meta = report.get('metadata') or {}
+    lead = meta.get('current_lead_engineer') or {}
+    lead_id = str(lead.get('user_id') or meta.get('assigned_engineer_id') or '')
+
+    if not lead_id or lead_id == current_user_id:
+        return True, ''
+
+    collaborators = meta.get('collaborators') or []
+    for c in collaborators:
+        if str(c.get('user_id')) == current_user_id:
+            status = str(c.get('invitation_status') or 'pending').strip().lower()
+            if status != 'accepted':
+                return False, 'Forbidden: You must accept your collaboration invitation before editing this inspection case.'
+            c_role = str(c.get('role') or '').strip().lower()
+            if c_role in READ_ONLY_COLLAB_ROLES:
+                return False, f"Forbidden: Your assigned role ({c.get('role')}) has read-only access to this inspection case."
+            return True, ''
+
+    return False, 'Forbidden: Only the assigned Lead Engineer or an accepted collaborating engineer may modify this inspection case.'
+
+
 @reviews_bp.route('/report/<report_id>/collaborators', methods=['POST'])
 @role_required('engineer', 'admin')
 def add_collaborator(current_user, report_id):
@@ -658,10 +694,18 @@ def add_collaborator(current_user, report_id):
         return jsonify({'error': 'Engineer is already the assigned Lead Engineer on this case.'}), 400
 
     collaborators = meta.get('collaborators', [])
-    if any(str(c.get('user_id')) == engineer_id for c in collaborators):
-        return jsonify({'error': 'Engineer is already a collaborator on this case.'}), 400
+    existing_idx = None
+    for idx, c in enumerate(collaborators):
+        if str(c.get('user_id')) == engineer_id:
+            inv_st = str(c.get('invitation_status') or 'pending').strip().lower()
+            if inv_st in ('pending', 'accepted'):
+                return jsonify({'error': 'Engineer is already a collaborator on this case.'}), 400
+            existing_idx = idx
+            break
 
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_utc = datetime.now(timezone.utc)
+    now_iso = now_utc.isoformat()
+    expires_iso = (now_utc + timedelta(days=7)).isoformat()
     new_collab = {
         'user_id': engineer_id,
         'name': target_user.get('name', 'Certified Engineer'),
@@ -671,10 +715,14 @@ def add_collaborator(current_user, report_id):
         'invited_by': current_user.get('name', 'Lead Engineer'),
         'invited_by_id': current_user_id,
         'invited_at': now_iso,
+        'expires_at': expires_iso,
         'added_at': now_iso,
         'invite_note': invite_note
     }
-    collaborators.append(new_collab)
+    if existing_idx is not None:
+        collaborators[existing_idx] = new_collab
+    else:
+        collaborators.append(new_collab)
     meta['collaborators'] = collaborators
 
     history = meta.get('status_history', [])
@@ -693,6 +741,7 @@ def add_collaborator(current_user, report_id):
     })
 
     from ..services.notification_service import notification_service
+    from ..services.email_service import email_service
     loc = meta.get('location_name') or report.get('location_name') or 'Monitored defect'
     notification_service.create_notification(
         engineer_id,
@@ -701,11 +750,20 @@ def add_collaborator(current_user, report_id):
         'Inspection Collaboration Invite',
         f"You have been invited by {current_user.get('name')} as {role} for defect inspection at {loc}."
     )
+    email_res = email_service.send_collaboration_invite_email(
+        to_email=target_user.get('email', ''),
+        invitee_name=target_user.get('name', 'Certified Engineer'),
+        inviter_name=current_user.get('name', 'Lead Engineer'),
+        role=role,
+        report_id=report_id,
+        location_name=loc,
+    )
 
     return jsonify({
         'message': f"Engineer {target_user.get('name')} invited successfully.",
         'collaborator': new_collab,
-        'collaborators': collaborators
+        'collaborators': collaborators,
+        'email_dispatched': bool(email_res.get('delivered', False))
     }), 201
 
 
@@ -745,6 +803,20 @@ def respond_collaborator_invitation(current_user, report_id):
 
     if not matched:
         return jsonify({'error': 'Collaboration invitation not found for this engineer.'}), 404
+
+    # Enforce invitation expiration on accept
+    exp_str = matched.get('expires_at')
+    if normalized_status == 'accepted' and exp_str:
+        try:
+            exp_dt = datetime.fromisoformat(exp_str)
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) > exp_dt:
+                matched['invitation_status'] = 'expired'
+                db_service.update_one('infrastructure_reports', {'_id': report_id}, {'metadata': meta})
+                return jsonify({'error': 'This collaboration invitation has expired. Please ask the Lead Engineer to send a new invitation.'}), 410
+        except Exception:
+            pass
 
     now_iso = datetime.now(timezone.utc).isoformat()
     matched['invitation_status'] = normalized_status
@@ -864,6 +936,7 @@ def transfer_lead_engineer(current_user, report_id):
 
     now_iso = datetime.now(timezone.utc).isoformat()
     old_lead_name = lead.get('name') or meta.get('assigned_engineer_name', current_user.get('name', 'Certified Engineer'))
+    old_lead_email = lead.get('email') or meta.get('assigned_engineer_email', '')
 
     transfer_history = meta.get('lead_transfer_history', [])
     transfer_history.append({
@@ -895,7 +968,7 @@ def transfer_lead_engineer(current_user, report_id):
         updated_collabs.append({
             'user_id': lead_id,
             'name': old_lead_name,
-            'email': meta.get('assigned_engineer_email', ''),
+            'email': old_lead_email,
             'role': 'Former Lead Engineer',
             'invitation_status': 'accepted',
             'invited_at': now_iso,
@@ -986,11 +1059,13 @@ def process_field_measurements(data: dict, current_user: dict, default_defect: s
         width = data.get('crack_width') if data.get('crack_width') is not None else data.get('width')
         length = data.get('crack_length') if data.get('crack_length') is not None else data.get('length')
         unit = (data.get('unit') or 'mm').strip().lower()
+        crack_type = (data.get('crack_type') or data.get('crack_pattern') or '').strip()
 
         width_mm = severity_service.normalize_measurement(width, unit) if width is not None else None
         length_mm = severity_service.normalize_measurement(length, unit) if length is not None else None
 
         measurements = {
+            'crack_type': crack_type,
             'crack_width_raw': width,
             'crack_width_mm': width_mm,
             'crack_length_raw': length,
@@ -999,24 +1074,41 @@ def process_field_measurements(data: dict, current_user: dict, default_defect: s
             'method': method,
             'notes': notes
         }
-        # For cracks, record physical dimensions without fabricating an automated physical severity category
-        fhwa_assessment = None
+        # Apply FHWA LTPP crack-width rule ONLY when crack_type is Longitudinal/Transverse/Block and width is valid
+        if width_mm is not None:
+            fhwa_assessment = severity_service.assess_crack_fhwa(width_mm, 'mm', crack_type)
+            if fhwa_assessment:
+                fhwa_assessment['assessed_by'] = reviewer_name
+                fhwa_assessment['assessed_by_id'] = reviewer_id
+                fhwa_assessment['assessed_at'] = now_iso
 
     else:
         # Surface deterioration or general civil asset distress
-        area = data.get('area') or data.get('area_m2')
+        area = data.get('area') if data.get('area') is not None else data.get('area_m2')
         length = data.get('length')
         width = data.get('width')
         unit = (data.get('unit') or 'm').strip().lower()
+        distress_subtype = (data.get('distress_subtype') or 'Raveling / Weathering').strip()
+
+        def _safe_nonneg_float(val):
+            if val is None or val == '':
+                return None
+            try:
+                f = float(val)
+                return round(f, 3) if f >= 0.0 else None
+            except (ValueError, TypeError):
+                return None
 
         measurements = {
-            'area_m2': float(area) if area is not None else None,
-            'length': float(length) if length is not None else None,
-            'width': float(width) if width is not None else None,
+            'distress_subtype': distress_subtype,
+            'area_m2': _safe_nonneg_float(area),
+            'length': _safe_nonneg_float(length),
+            'width': _safe_nonneg_float(width),
             'unit': unit,
             'method': method,
             'notes': notes
         }
+        # No single FHWA numeric severity formula applies to generic Surface deterioration
         fhwa_assessment = None
 
     record = {
@@ -1052,6 +1144,10 @@ def update_inspection_notebook(current_user, report_id):
     if not report:
         return jsonify({'error': 'Infrastructure report not found.'}), 404
 
+    can_edit, edit_err = _check_case_edit_permission(current_user, report)
+    if not can_edit:
+        return jsonify({'error': edit_err}), 403
+
     now_iso = datetime.now(timezone.utc).isoformat()
     meta = report.get('metadata') or {}
     notebook = meta.get('inspection_notebook') or {}
@@ -1074,7 +1170,21 @@ def update_inspection_notebook(current_user, report_id):
         for item in cl:
             if isinstance(item, dict):
                 copy_item = dict(item)
-                is_done = bool(copy_item.get('completed') or copy_item.get('status') in ('completed', 'not_applicable') or copy_item.get('is_na'))
+                is_na = bool(copy_item.get('is_na') or copy_item.get('status') in ('not_applicable', 'na'))
+                if is_na:
+                    na_reason = str(copy_item.get('na_reason') or copy_item.get('reason') or '').strip()
+                    if not na_reason:
+                        return jsonify({
+                            'error': f"A documented justification (na_reason) is required when marking objective '{copy_item.get('text', 'Item')}' as Not Applicable."
+                        }), 400
+                    copy_item['is_na'] = True
+                    copy_item['status'] = 'not_applicable'
+                    copy_item['na_reason'] = na_reason
+                    if not copy_item.get('na_by'):
+                        copy_item['na_by'] = author_name
+                        copy_item['na_by_id'] = author_id
+                        copy_item['na_at'] = copy_item.get('na_at') or now_iso
+                is_done = bool(copy_item.get('completed') or copy_item.get('status') == 'completed')
                 if is_done and not copy_item.get('completed_by'):
                     copy_item['completed_by'] = author_name
                     copy_item['completed_by_id'] = author_id
@@ -1102,16 +1212,19 @@ def update_inspection_notebook(current_user, report_id):
     if 'summary_notes' in data:
         notebook['summary_notes'] = data['summary_notes']
 
-    # Process field measurements if provided
+    # Process field measurements if provided (preserve history; never silently overwrite)
     if 'physical_measurements' in data:
         p_raw = data['physical_measurements']
         def_class = meta.get('defect_class') or report.get('defect_class') or 'Pothole'
         p_rec, p_fhwa = process_field_measurements(p_raw, current_user, default_defect=def_class)
+        meas_hist = list(meta.get('physical_measurement_history') or [])
+        meas_hist.append(p_rec)
+        meta['physical_measurement_history'] = meas_hist
+        notebook['physical_measurement_history'] = meas_hist
         notebook['physical_measurements'] = p_rec
         meta['physical_measurements'] = p_rec
-        if p_fhwa:
-            notebook['physical_engineering_assessment'] = p_fhwa
-            meta['physical_engineering_assessment'] = p_fhwa
+        notebook['physical_engineering_assessment'] = p_fhwa
+        meta['physical_engineering_assessment'] = p_fhwa
 
     notebook['last_updated_at'] = now_iso
     notebook['last_updated_by'] = current_user.get('name', 'Civil Engineer')
@@ -1145,6 +1258,10 @@ def record_physical_measurements(current_user, report_id):
     if not report:
         return jsonify({'error': 'Infrastructure report not found.'}), 404
 
+    can_edit, edit_err = _check_case_edit_permission(current_user, report)
+    if not can_edit:
+        return jsonify({'error': edit_err}), 403
+
     data = request.get_json() or {}
     meta = report.get('metadata') or {}
     def_class = meta.get('defect_class') or report.get('defect_class') or 'Pothole'
@@ -1152,14 +1269,16 @@ def record_physical_measurements(current_user, report_id):
     p_rec, p_fhwa = process_field_measurements(data, current_user, default_defect=def_class)
 
     now_iso = datetime.now(timezone.utc).isoformat()
+    meas_hist = list(meta.get('physical_measurement_history') or [])
+    meas_hist.append(p_rec)
+    meta['physical_measurement_history'] = meas_hist
     meta['physical_measurements'] = p_rec
-    if p_fhwa:
-        meta['physical_engineering_assessment'] = p_fhwa
+    meta['physical_engineering_assessment'] = p_fhwa
 
     notebook = meta.get('inspection_notebook') or {}
+    notebook['physical_measurement_history'] = meas_hist
     notebook['physical_measurements'] = p_rec
-    if p_fhwa:
-        notebook['physical_engineering_assessment'] = p_fhwa
+    notebook['physical_engineering_assessment'] = p_fhwa
     notebook['last_updated_at'] = now_iso
     notebook['last_updated_by'] = current_user.get('name', 'Civil Engineer')
     notebook['last_updated_by_id'] = str(current_user.get('_id') or current_user.get('user_id'))
@@ -1168,7 +1287,8 @@ def record_physical_measurements(current_user, report_id):
     history = meta.get('status_history', [])
     meas_summary = f"{p_rec['defect_type']} physical measurement recorded"
     if p_fhwa:
-        meas_summary += f" [FHWA LTPP: {p_fhwa['category']} severity ({p_fhwa['measured_depth_mm']}mm)]"
+        dim_lbl = f"{p_fhwa['measured_depth_mm']}mm" if 'measured_depth_mm' in p_fhwa else f"{p_fhwa.get('measured_width_mm')}mm"
+        meas_summary += f" [FHWA LTPP: {p_fhwa['category']} severity ({dim_lbl})]"
     history.append({
         'status': report.get('status'),
         'timestamp': now_iso,

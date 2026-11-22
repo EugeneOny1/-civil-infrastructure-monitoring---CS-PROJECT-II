@@ -726,6 +726,51 @@ class TestAzureDeploymentReadiness(unittest.TestCase):
 
         db_service.delete_many('citizen_notifications', {'report_id': rep_id})
 
+    def test_17_fhwa_crack_measurements_collab_guard_na_validation_and_ui_guidance(self):
+        """Verifies FHWA crack width rules, collaboration edit guard, N/A validation, and UI guidance."""
+        from app.services.severity import severity_service
+        from app.routes.reviews import _check_case_edit_permission
+
+        # 1. FHWA LTPP crack width thresholds (Longitudinal/Transverse/Block only)
+        c_low = severity_service.assess_crack_fhwa(4.5, 'mm', 'Longitudinal')
+        self.assertIsNotNone(c_low)
+        self.assertEqual(c_low['category'], 'Low')
+        c_mod = severity_service.assess_crack_fhwa(12.0, 'mm', 'Transverse')
+        self.assertEqual(c_mod['category'], 'Moderate')
+        c_high = severity_service.assess_crack_fhwa(22.0, 'mm', 'Block')
+        self.assertEqual(c_high['category'], 'High')
+        # Width-only rule MUST return None for Fatigue/Alligator and Structural cracks
+        self.assertIsNone(severity_service.assess_crack_fhwa(12.0, 'mm', 'Alligator / Fatigue'))
+        self.assertIsNone(severity_service.assess_crack_fhwa(12.0, 'mm', 'Structural / Wall'))
+
+        # 2. Server-side case edit authorization guard
+        sample_rep = {
+            'metadata': {
+                'current_lead_engineer': {'user_id': 'eng_lead'},
+                'collaborators': [
+                    {'user_id': 'eng_accepted', 'role': 'Collaborating Engineer', 'invitation_status': 'accepted'},
+                    {'user_id': 'eng_pending', 'role': 'Collaborating Engineer', 'invitation_status': 'pending'},
+                    {'user_id': 'eng_observer', 'role': 'Observer', 'invitation_status': 'accepted'},
+                ]
+            }
+        }
+        self.assertTrue(_check_case_edit_permission({'_id': 'eng_lead', 'role': 'engineer'}, sample_rep)[0])
+        self.assertTrue(_check_case_edit_permission({'_id': 'eng_accepted', 'role': 'engineer'}, sample_rep)[0])
+        self.assertTrue(_check_case_edit_permission({'_id': 'adm_1', 'role': 'admin'}, sample_rep)[0])
+        self.assertFalse(_check_case_edit_permission({'_id': 'eng_pending', 'role': 'engineer'}, sample_rep)[0])
+        self.assertFalse(_check_case_edit_permission({'_id': 'eng_observer', 'role': 'engineer'}, sample_rep)[0])
+        self.assertFalse(_check_case_edit_permission({'_id': 'eng_stranger', 'role': 'engineer'}, sample_rep)[0])
+
+        # 3. Frontend UI contracts: Crack/Surface un-hide fix, Spam/Junk OTP text, Photo tip
+        review_js = (REPO_ROOT / 'frontend' / 'js' / 'review.js').read_text(encoding='utf-8')
+        app_js = (REPO_ROOT / 'frontend' / 'js' / 'app.js').read_text(encoding='utf-8')
+        index_html = (REPO_ROOT / 'frontend' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn("crackFields.classList.toggle('hidden'", review_js)
+        self.assertIn("surfaceFields.classList.toggle('hidden'", review_js)
+        self.assertIn('Spam or Junk folder', index_html)
+        self.assertIn('Spam or Junk folder', app_js)
+        self.assertIn('Photo tip: Capture the defect clearly', index_html)
+
 
 if __name__ == '__main__':
     unittest.main()
