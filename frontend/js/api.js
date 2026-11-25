@@ -2,6 +2,22 @@
  * InfraVision API Client - Handles authenticated REST communication with Flask backend
  * Automatically resolves Flask API host across direct serving, Live Server (port 5500), and local origins.
  */
+const isLocalDevEnvironment = () => {
+    try {
+        if (typeof window !== 'undefined' && window.location) {
+            const loc = window.location;
+            if (loc.protocol === 'file:') {
+                return true;
+            }
+            const host = (loc.hostname || '').toLowerCase();
+            return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+        }
+    } catch (e) {
+        // Default to non-local (production-safe)
+    }
+    return false;
+};
+
 const getApiBase = () => {
     try {
         if (typeof window !== 'undefined') {
@@ -94,15 +110,103 @@ const Api = {
     },
 
     /**
-     * Resilient fetch wrapper providing clear diagnostics when the Flask server is not running.
+     * Safely parses a fetch Response body as JSON, tolerating HTML or plain-text
+     * error responses from Flask, Gunicorn, or Cloud Run proxies without throwing.
+     */
+    async parseResponsePayload(res) {
+        const contentType = (res.headers && typeof res.headers.get === 'function')
+            ? (res.headers.get('content-type') || '').toLowerCase()
+            : '';
+        try {
+            if (typeof res.text === 'function') {
+                const rawText = await res.text();
+                if (!rawText) return {};
+                if (contentType.includes('application/json') || rawText.trim().startsWith('{') || rawText.trim().startsWith('[')) {
+                    try {
+                        return JSON.parse(rawText);
+                    } catch {
+                        return { _rawText: rawText.slice(0, 200) };
+                    }
+                }
+                return { _rawText: rawText.slice(0, 200) };
+            }
+            return await res.json();
+        } catch (parseErr) {
+            console.error("[InfraVision API Response Parse Error]", {
+                status: res.status,
+                contentType,
+                message: parseErr?.message || String(parseErr)
+            });
+            return {};
+        }
+    },
+
+    /**
+     * Builds a user-friendly Error distinguishing upload size, auth, timeout,
+     * and server/gateway failures while recording safe technical metadata.
+     */
+    buildHttpError(res, data, fallbackMessage) {
+        const serverMsg = (data && typeof data.error === 'string' && data.error.trim()) ? data.error.trim() : '';
+        const status = res.status;
+        let message = serverMsg;
+
+        if (!message) {
+            if (status === 413) {
+                message = "The uploaded image payload is too large (maximum total upload size is 16 MB). Please use smaller or fewer photos and try again.";
+            } else if (status === 401) {
+                message = "Your session has expired or is invalid. Please sign in again.";
+            } else if (status === 403) {
+                message = "You do not have permission to perform this action.";
+            } else if (status === 408 || status === 504) {
+                message = "The analysis request timed out. Please try again with a smaller image or check your connection.";
+            } else if (status === 502 || status === 503) {
+                message = "The InfraVision service is temporarily unavailable. Please try again in a moment.";
+            } else if (status >= 500) {
+                message = "A server error occurred while processing your request. Please try again.";
+            } else {
+                message = fallbackMessage || "Request failed.";
+            }
+        }
+
+        console.error("[InfraVision API HTTP Error]", {
+            status,
+            statusText: res.statusText || '',
+            hasJsonError: Boolean(serverMsg)
+        });
+
+        const err = new Error(message);
+        err.status = status;
+        return err;
+    },
+
+    /**
+     * Resilient fetch wrapper providing environment-aware diagnostics without exposing secrets.
      */
     async safeFetch(url, options = {}) {
         try {
             return await fetch(url, options);
         } catch (networkError) {
-            console.error("[InfraVision API Connection Error]", networkError);
+            console.error("[InfraVision API Connection Error]", {
+                url,
+                method: options.method || 'GET',
+                name: networkError?.name || 'Error',
+                message: networkError?.message || String(networkError)
+            });
+
+            if (networkError && networkError.name === 'AbortError') {
+                throw new Error(
+                    "The request timed out while communicating with the InfraVision service. Please try again."
+                );
+            }
+
+            if (isLocalDevEnvironment()) {
+                throw new Error(
+                    "Unable to connect to backend server. Please make sure the Flask backend is started on http://127.0.0.1:5000 (run: python backend/run.py in your terminal)."
+                );
+            }
+
             throw new Error(
-                "Unable to connect to backend server. Please make sure the Flask backend is started on http://127.0.0.1:5000 (run: python backend/run.py in your terminal)."
+                "Unable to connect to the InfraVision service. Please check your connection and try again."
             );
         }
     },
@@ -267,9 +371,9 @@ const Api = {
             headers: this.getHeaders(true),
             body: formData
         });
-        const data = await res.json();
+        const data = await this.parseResponsePayload(res);
         if (!res.ok) {
-            throw new Error(data.error || 'Submission failed.');
+            throw this.buildHttpError(res, data, 'Submission failed.');
         }
         return data;
     },

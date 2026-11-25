@@ -69,6 +69,14 @@ def create_app(config_name=None):
     app.register_blueprint(analytics_bp)
     app.register_blueprint(admin_bp)
 
+    # Return clean JSON for HTTP 413 Payload Too Large (MAX_CONTENT_LENGTH exceeded)
+    @app.errorhandler(413)
+    def handle_payload_too_large(_err):
+        max_mb = round(app.config.get('MAX_CONTENT_LENGTH', 16 * 1024 * 1024) / (1024 * 1024), 1)
+        return jsonify({
+            'error': f'Uploaded image payload exceeds the {max_mb:g} MB maximum request limit. Please upload smaller or fewer photos.'
+        }), 413
+
     # Lightweight Liveness Probe for Azure Container Apps / Cloud Run / Kubernetes
     @app.route('/health', methods=['GET'])
     def liveness_probe():

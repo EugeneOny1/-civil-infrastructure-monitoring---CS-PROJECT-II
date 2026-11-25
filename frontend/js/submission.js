@@ -491,15 +491,38 @@ const Submission = {
         window.App?.showToast(`Defect coordinates confirmed: ${this.selectedCoordinates.latitude.toFixed(4)}°, ${this.selectedCoordinates.longitude.toFixed(4)}°`);
     },
 
+    MAX_TOTAL_UPLOAD_BYTES: 16 * 1024 * 1024,
+    MULTIPART_OVERHEAD_RESERVE_BYTES: 512 * 1024,
+
+    validateTotalUploadSize(files) {
+        const list = Array.isArray(files) ? files : [];
+        const totalBytes = list.reduce((sum, f) => sum + (Number(f?.size) || 0), 0);
+        const effectiveLimit = this.MAX_TOTAL_UPLOAD_BYTES - this.MULTIPART_OVERHEAD_RESERVE_BYTES;
+        if (totalBytes > effectiveLimit) {
+            const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
+            const maxMb = (effectiveLimit / (1024 * 1024)).toFixed(1);
+            return {
+                valid: false,
+                totalBytes,
+                maxBytes: effectiveLimit,
+                message: `Selected photos total ${totalMb} MB, exceeding the ${maxMb} MB upload limit (16 MB max including form data). Please remove or resize a photo.`
+            };
+        }
+        return { valid: true, totalBytes, maxBytes: effectiveLimit, message: '' };
+    },
+
     handleFilesSelected(files) {
         if (!files || files.length === 0) return;
 
-        // Filter valid images under 16MB
+        const effectiveLimit = this.MAX_TOTAL_UPLOAD_BYTES - this.MULTIPART_OVERHEAD_RESERVE_BYTES;
+        const maxMbLabel = (effectiveLimit / (1024 * 1024)).toFixed(1);
+
+        // Filter valid images within per-upload size budget
         const validImages = files.filter(f => {
             const isImg = f.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(f.name);
-            const validSize = f.size <= 16 * 1024 * 1024;
+            const validSize = f.size <= effectiveLimit;
             if (!isImg) window.App?.showToast(`File "${f.name}" is not a supported image format.`, true);
-            if (!validSize) window.App?.showToast(`File "${f.name}" exceeds the 16MB size limit.`, true);
+            if (!validSize) window.App?.showToast(`File "${f.name}" exceeds the ${maxMbLabel} MB upload size limit.`, true);
             return isImg && validSize;
         });
 
@@ -518,7 +541,14 @@ const Submission = {
         }
 
         const toAdd = validImages.slice(0, availableSlots);
-        this.selectedFiles = this.selectedFiles.concat(toAdd);
+        const candidateFiles = this.selectedFiles.concat(toAdd);
+        const sizeCheck = this.validateTotalUploadSize(candidateFiles);
+        if (!sizeCheck.valid) {
+            window.App?.showToast(sizeCheck.message, true);
+            return;
+        }
+
+        this.selectedFiles = candidateFiles;
         this.renderImagePreviews();
     },
 
@@ -770,12 +800,16 @@ const Submission = {
             return;
         }
 
+        const sizeCheck = this.validateTotalUploadSize(this.selectedFiles);
+        if (!sizeCheck.valid) {
+            window.App.showToast(sizeCheck.message, true);
+            return;
+        }
+
         const formData = new FormData();
         this.selectedFiles.forEach(file => {
             formData.append('images', file);
         });
-        // Backwards compatibility for single-image field expectation
-        formData.append('image', this.selectedFiles[0]);
         formData.append('asset_type', infraType);
         formData.append('location', location);
         formData.append('description', notes);
