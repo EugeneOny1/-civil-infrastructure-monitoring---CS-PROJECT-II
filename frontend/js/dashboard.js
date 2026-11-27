@@ -134,33 +134,60 @@ const Dashboard = {
             });
         }
 
-        // Section 36: My Lead Cases KPI Filter Toggle
+        // Section 36: My Lead Cases / Cases Shared With Me KPI Filter Toggle
+        this.activeCaseKpiMode = this.activeCaseKpiMode || 'lead';
+        this.cachedLeadCasesCount = this.cachedLeadCasesCount || 0;
+        this.cachedSharedCasesCount = this.cachedSharedCasesCount || 0;
+
         const kpiVerified = document.getElementById('kpiCardVerified');
         const kpiVerifiedCount = document.getElementById('kpiVerifiedCount');
         const kpiLeadCasesCount = document.getElementById('kpiLeadCasesCount');
         const activeBadge = document.getElementById('kpiVerifiedActiveBadge');
+        const btnModeLead = document.getElementById('btnKpiModeLead');
+        const btnModeShared = document.getElementById('btnKpiModeShared');
 
-        const toggleLeadFilter = () => {
+        this.updateCaseKpiDisplay = () => {
+            const isShared = this.activeCaseKpiMode === 'shared';
+            const labelEl = document.getElementById('kpiLeadOrSharedLabel');
+            const footerEl = document.getElementById('kpiLeadOrSharedFooter');
+            if (labelEl) labelEl.textContent = isShared ? 'CASES SHARED WITH ME' : 'MY LEAD CASES';
+            if (kpiLeadCasesCount) kpiLeadCasesCount.textContent = isShared ? this.cachedSharedCasesCount : this.cachedLeadCasesCount;
+            if (footerEl) {
+                footerEl.textContent = isShared
+                    ? 'Accepted collaborative inspections assigned to you (click to filter)'
+                    : 'Active cases under your engineering leadership (click to toggle filter)';
+            }
+            if (btnModeLead && btnModeShared) {
+                btnModeLead.style.background = isShared ? 'transparent' : '#0f172a';
+                btnModeLead.style.color = isShared ? '#475569' : '#ffffff';
+                btnModeShared.style.background = isShared ? '#0f172a' : 'transparent';
+                btnModeShared.style.color = isShared ? '#ffffff' : '#475569';
+            }
+        };
+
+        const applyCaseKpiFilter = (forceActivate = false) => {
             const select = document.getElementById('filterSeveritySelect');
             if (!select) return;
+            const targetFilter = this.activeCaseKpiMode === 'shared' ? 'my_collaborating_cases' : 'my_lead_cases';
+            const badgeLabel = this.activeCaseKpiMode === 'shared' ? 'Shared Cases' : 'My Lead Cases';
 
-            if (this.isVerifiedFilterActive) {
-                // Second click: restore prior queue filter
+            if (!forceActivate && this.isVerifiedFilterActive && select.value === targetFilter) {
                 this.isVerifiedFilterActive = false;
                 if (kpiVerified) kpiVerified.classList.remove('kpi-card-active');
                 if (activeBadge) activeBadge.classList.add('hidden');
                 select.value = this.previousFilterSeverityValue || 'awaiting_verification';
                 this.loadReportsList();
             } else {
-                // First click: filter queue to My Lead Cases
-                this.previousFilterSeverityValue = select.value === 'my_lead_cases' ? 'awaiting_verification' : select.value;
+                if (select.value !== 'my_lead_cases' && select.value !== 'my_collaborating_cases') {
+                    this.previousFilterSeverityValue = select.value;
+                }
                 this.isVerifiedFilterActive = true;
                 if (kpiVerified) kpiVerified.classList.add('kpi-card-active');
                 if (activeBadge) {
                     activeBadge.classList.remove('hidden');
-                    activeBadge.innerHTML = "<i class='bx bx-check'></i> My Cases";
+                    activeBadge.innerHTML = `<i class='bx bx-check'></i> ${badgeLabel}`;
                 }
-                select.value = 'my_lead_cases';
+                select.value = targetFilter;
                 this.loadReportsList();
                 const queueCard = document.querySelector('.queue-card');
                 if (queueCard && typeof queueCard.scrollIntoView === 'function') {
@@ -169,20 +196,44 @@ const Dashboard = {
             }
         };
 
-        if (kpiVerified) kpiVerified.addEventListener('click', toggleLeadFilter);
+        if (btnModeLead) {
+            btnModeLead.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.activeCaseKpiMode = 'lead';
+                this.updateCaseKpiDisplay();
+                applyCaseKpiFilter(true);
+            });
+        }
+        if (btnModeShared) {
+            btnModeShared.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.activeCaseKpiMode = 'shared';
+                this.updateCaseKpiDisplay();
+                applyCaseKpiFilter(true);
+            });
+        }
+
+        if (kpiVerified) kpiVerified.addEventListener('click', () => applyCaseKpiFilter(false));
         if (kpiVerifiedCount) kpiVerifiedCount.addEventListener('click', (e) => {
             e.stopPropagation();
-            toggleLeadFilter();
+            applyCaseKpiFilter(false);
         });
         if (kpiLeadCasesCount) kpiLeadCasesCount.addEventListener('click', (e) => {
             e.stopPropagation();
-            toggleLeadFilter();
+            applyCaseKpiFilter(false);
         });
 
         if (filterSelect) {
             filterSelect.addEventListener('change', () => {
-                if (filterSelect.value === 'my_lead_cases' || filterSelect.value === 'Verified') {
+                if (filterSelect.value === 'my_lead_cases' || filterSelect.value === 'my_collaborating_cases' || filterSelect.value === 'Verified') {
                     this.isVerifiedFilterActive = true;
+                    if (filterSelect.value === 'my_collaborating_cases') {
+                        this.activeCaseKpiMode = 'shared';
+                        this.updateCaseKpiDisplay();
+                    } else if (filterSelect.value === 'my_lead_cases') {
+                        this.activeCaseKpiMode = 'lead';
+                        this.updateCaseKpiDisplay();
+                    }
                     if (kpiVerified) kpiVerified.classList.add('kpi-card-active');
                     if (activeBadge) activeBadge.classList.remove('hidden');
                 } else {
@@ -286,8 +337,14 @@ const Dashboard = {
 
             if (!isGeoFiltered) {
                 const summary = await window.Api.getSummary();
+                this.cachedLeadCasesCount = summary.my_lead_cases ?? 0;
+                this.cachedSharedCasesCount = summary.shared_cases_count ?? summary.cases_shared_with_me ?? 0;
                 if (queueEl) queueEl.textContent = summary.active_defect_queue ?? 0;
-                if (leadEl) leadEl.textContent = summary.my_lead_cases ?? 0;
+                if (typeof this.updateCaseKpiDisplay === 'function') {
+                    this.updateCaseKpiDisplay();
+                } else if (leadEl) {
+                    leadEl.textContent = this.cachedLeadCasesCount;
+                }
                 if (verifiedEl) verifiedEl.textContent = summary.verified_inspections ?? 0;
                 if (modelEl) modelEl.textContent = summary.model_version || 'SSD-MobileNetV2';
                 if (critEl) critEl.textContent = summary.critical_received_count ?? summary.critical_hazards ?? 0;
@@ -1485,21 +1542,21 @@ const Dashboard = {
                     return leadId && leadId === curUserId;
                 });
             } else if (filterVal === 'my_collaborating_cases') {
-                // Cases where logged-in engineer is invited or active collaborator (not rejected), unresolved
+                // Cases where logged-in engineer has ACCEPTED a collaboration invitation (never pending/declined/expired), unresolved
                 reports = reports.filter(r => {
                     const st = (r.status || '').toLowerCase();
                     if (st === 'resolved') return false;
                     const collabs = r.metadata?.collaborators || [];
-                    return collabs.some(c => String(c.user_id || c.engineer_id) === curUserId && (c.invitation_status || 'pending') !== 'rejected');
+                    return collabs.some(c => String(c.user_id || c.engineer_id) === curUserId && String(c.invitation_status || '').toLowerCase() === 'accepted');
                 });
             } else if (filterVal === 'my_cases') {
-                // Cases where logged-in engineer is either Lead or Collaborator, unresolved
+                // Cases where logged-in engineer is either Lead or Accepted Collaborator, unresolved
                 reports = reports.filter(r => {
                     const st = (r.status || '').toLowerCase();
                     if (st === 'resolved') return false;
                     const leadId = String(r.metadata?.current_lead_engineer?.user_id || r.metadata?.assigned_engineer_id || r.assigned_engineer_id || '');
                     const collabs = r.metadata?.collaborators || [];
-                    const isCollab = collabs.some(c => String(c.user_id || c.engineer_id) === curUserId && (c.invitation_status || 'pending') !== 'rejected');
+                    const isCollab = collabs.some(c => String(c.user_id || c.engineer_id) === curUserId && String(c.invitation_status || '').toLowerCase() === 'accepted');
                     return (leadId && leadId === curUserId) || isCollab;
                 });
             } else if (filterVal === 'all_unresolved') {

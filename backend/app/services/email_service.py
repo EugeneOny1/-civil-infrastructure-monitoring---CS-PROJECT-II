@@ -404,11 +404,13 @@ class EmailService:
         role: str,
         report_id: str,
         location_name: str = 'Monitored Infrastructure',
+        invite_url: str = '',
+        display_id: str = '',
     ) -> Dict[str, Any]:
         """
         Dispatches a brief inspection collaboration invitation email using the existing
-        ACS Email (HTTPS) or SMTP transport. Never exposes credentials and degrades cleanly
-        in local/testing environments.
+        ACS Email (HTTPS) or SMTP transport. Never exposes credentials or Citizen PII
+        and degrades cleanly in local/testing environments.
         """
         is_testing = False
         try:
@@ -421,26 +423,37 @@ class EmailService:
         if is_testing or not to_email:
             return {'delivered': False, 'method': 'skipped_testing' if is_testing else 'missing_recipient'}
 
-        subject = f'InfraVision Inspection Collaboration Invite ({report_id})'
+        case_ref = display_id or report_id
+        subject = f'InfraVision Inspection Collaboration Invite ({case_ref})'
+        link_text = f"\nReview and respond to this invitation:\n{invite_url}\n" if invite_url else ""
         text_content = (
             f"Hello {invitee_name},\n\n"
-            f"{inviter_name} has invited you to collaborate as {role} on defect inspection case {report_id} "
-            f"({location_name}).\n\n"
-            "Sign in to your existing InfraVision Engineer account and open the Inspection Notebook Team tab "
-            "to Accept or Decline this invitation. This invitation expires in 7 days.\n\n"
+            f"{inviter_name} (Lead Engineer) has invited you to collaborate as {role} on InfraVision "
+            f"defect inspection case {case_ref} ({location_name}).\n"
+            f"The Lead Engineer retains overall leadership and responsibility for this report.\n"
+            f"{link_text}\n"
+            "Sign in with your existing InfraVision Engineer account to Accept or Decline this invitation. "
+            "This invitation expires in 7 days.\n\n"
             "InfraVision — Civil Infrastructure Defect Monitoring"
+        )
+        link_html = (
+            f'<p style="margin: 20px 0;"><a href="{invite_url}" style="display:inline-block; background:#0284c7; color:#ffffff; text-decoration:none; padding:10px 18px; border-radius:6px; font-weight:600; font-size:14px;">Review &amp; Respond to Invitation</a></p>'
+            if invite_url else ''
         )
         html_content = f"""
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
             <h2 style="margin: 0 0 8px; color: #0f172a; font-size: 20px;">InfraVision Collaboration Invite</h2>
             <p style="font-size: 14px; color: #334155; line-height: 1.5;">
                 Hello <strong>{invitee_name}</strong>,<br><br>
-                <strong>{inviter_name}</strong> has invited you to join defect inspection case <strong>{report_id}</strong>
+                <strong>{inviter_name}</strong> (Lead Engineer) has invited you to join defect inspection case <strong>{case_ref}</strong>
                 ({location_name}) as <strong>{role}</strong>.
             </p>
             <p style="font-size: 13px; color: #475569; line-height: 1.5;">
-                Sign in with your existing InfraVision Engineer account and open the Inspection Notebook <strong>Team</strong> tab to Accept or Decline.
-                This invitation expires in 7 days.
+                The original Lead Engineer retains leadership and responsibility for the report. Accepting grants you access to the assigned inspection workflow.
+            </p>
+            {link_html}
+            <p style="font-size: 12px; color: #64748b; line-height: 1.5;">
+                Sign in with your existing InfraVision Engineer account to Accept or Decline. This invitation expires in 7 days.
             </p>
         </div>
         """

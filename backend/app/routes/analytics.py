@@ -98,8 +98,9 @@ def get_summary(current_user):
         if sev in ['critical', 'high'] or (rvsi is not None and float(rvsi) >= 45.0):
             critical_received_count += 1
 
-    # 3. My Lead Cases: unresolved cases (Verified or Under Review) where current user is Lead Engineer or assigned reviewer
+    # 3. My Lead Cases & Cases Shared With Me (strictly accepted collaborations only, never combined)
     my_lead_cases = 0
+    shared_cases_count = 0
     for r in all_reports:
         status_norm = InfrastructureReport.normalize_lifecycle_status(r.get('status'))
         if status_norm in [InfrastructureReport.STATUS_VERIFIED, InfrastructureReport.STATUS_UNDER_REVIEW]:
@@ -107,8 +108,21 @@ def get_summary(current_user):
             lead = meta.get('current_lead_engineer') or {}
             lead_id = str(lead.get('user_id') or meta.get('assigned_engineer_id') or '')
             lead_email = lead.get('email') or meta.get('assigned_engineer_email') or ''
-            if lead_id == current_user_id or (current_user_email and lead_email == current_user_email):
+            is_lead = (lead_id == current_user_id) or (bool(current_user_email) and lead_email == current_user_email)
+            if is_lead:
                 my_lead_cases += 1
+            else:
+                collabs = meta.get('collaborators') or []
+                is_accepted_collab = any(
+                    (
+                        str(c.get('user_id') or c.get('engineer_id') or '') == current_user_id
+                        or (bool(current_user_email) and str(c.get('email') or '').lower() == current_user_email.lower())
+                    )
+                    and str(c.get('invitation_status') or '').strip().lower() == 'accepted'
+                    for c in collabs if isinstance(c, dict)
+                )
+                if is_accepted_collab:
+                    shared_cases_count += 1
 
     # 4. Verified count
     verified_count = sum(
@@ -138,6 +152,8 @@ def get_summary(current_user):
         'critical_received_count': critical_received_count,
         'critical_hazards': critical_received_count,
         'my_lead_cases': my_lead_cases,
+        'shared_cases_count': shared_cases_count,
+        'cases_shared_with_me': shared_cases_count,
         'flagged_unusual_count': flagged_unusual_count,
         'verified_inspections': verified_count,
         'total_submissions': len(all_reports),

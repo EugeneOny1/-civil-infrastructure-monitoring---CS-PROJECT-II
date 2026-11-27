@@ -38,7 +38,24 @@ const App = {
 
         const urlParams = new URLSearchParams(window.location.search);
         const reportParam = urlParams.get('report_id');
+        const inviteToken = urlParams.get('invite_token') || sessionStorage.getItem('pendingInviteToken');
         const requestedView = urlParams.get('view');
+
+        if (inviteToken) {
+            sessionStorage.setItem('pendingInviteToken', inviteToken);
+            if (this.currentUser) {
+                if (this.currentUser.role === 'engineer' || this.currentUser.role === 'admin') {
+                    this.openInvitationView(inviteToken);
+                    return;
+                }
+                sessionStorage.removeItem('pendingInviteToken');
+                this.showToast('Collaboration invitations require a verified Engineer account.', true);
+            } else {
+                this.showAuthView('login');
+                this.showToast('Please sign in to your invited Engineer account to review this collaboration invitation.');
+                return;
+            }
+        }
 
         if (this.currentUser) {
             if (reportParam && (this.currentUser.role === 'engineer' || this.currentUser.role === 'admin')) {
@@ -684,6 +701,16 @@ const App = {
 
     routeUserAfterAuth(user) {
         if (!user) return;
+        const pendingToken = sessionStorage.getItem('pendingInviteToken');
+        if (pendingToken && (user.role === 'engineer' || user.role === 'admin')) {
+            if (user.role === 'engineer' && user.verification_status !== 'verified') {
+                this.showToast("Engineer account pending administrative verification. Professional tools locked.", true);
+                this.navigateTo('view-submit');
+                return;
+            }
+            this.openInvitationView(pendingToken);
+            return;
+        }
         if (user.role === 'engineer') {
             if (user.verification_status === 'verified') {
                 this.navigateTo('view-dashboard');
@@ -695,6 +722,124 @@ const App = {
             this.navigateTo('view-admin-dashboard');
         } else {
             this.navigateTo('view-submit');
+        }
+    },
+
+    async openInvitationView(token) {
+        this.navigateTo('view-invitation');
+        const loadingEl = document.getElementById('invitationLoadingState');
+        const errEl = document.getElementById('invitationErrorState');
+        const errText = document.getElementById('invitationErrorText');
+        const detailsEl = document.getElementById('invitationDetailsState');
+        const actionsEl = document.getElementById('inviteActionButtons');
+        const resultBanner = document.getElementById('inviteResultBanner');
+        const resultMsg = document.getElementById('inviteResultMessage');
+        const viewBtn = document.getElementById('btnViewInvitedReport');
+
+        if (loadingEl) loadingEl.classList.remove('hidden');
+        if (errEl) errEl.classList.add('hidden');
+        if (detailsEl) detailsEl.classList.add('hidden');
+        if (resultBanner) resultBanner.classList.add('hidden');
+
+        try {
+            const data = await window.Api.getInvitationByToken(token);
+            const inv = data.invitation;
+            if (loadingEl) loadingEl.classList.add('hidden');
+            if (detailsEl) detailsEl.classList.remove('hidden');
+
+            const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+            setTxt('inviteReportRef', `${inv.display_id} — ${inv.defect_class}`);
+            setTxt('inviteRoleBadge', inv.role);
+            setTxt('inviteLocationText', `${inv.location_name} (${inv.asset_type})`);
+            setTxt('inviteLeadText', inv.lead_engineer_name);
+            setTxt('inviteLeadRetentionName', inv.lead_engineer_name);
+            setTxt('inviteRoleText', inv.role);
+            setTxt('inviteExpiryText', inv.expires_at ? new Date(inv.expires_at).toLocaleDateString('en-KE', { dateStyle: 'medium' }) : '7 days from issue');
+
+            const noteBox = document.getElementById('inviteNoteBox');
+            if (inv.invite_note && noteBox) {
+                noteBox.classList.remove('hidden');
+                setTxt('inviteNoteText', inv.invite_note);
+            } else if (noteBox) {
+                noteBox.classList.add('hidden');
+            }
+
+            if (inv.invitation_status === 'accepted') {
+                if (actionsEl) actionsEl.classList.add('hidden');
+                if (resultBanner) resultBanner.classList.remove('hidden');
+                if (resultMsg) resultMsg.textContent = 'Invitation already accepted. You can view this defect report and participate in the assigned inspection.';
+                if (viewBtn) {
+                    viewBtn.classList.remove('hidden');
+                    viewBtn.onclick = () => this.navigateTo('view-review', { reportId: inv.report_id });
+                }
+                sessionStorage.removeItem('pendingInviteToken');
+                return;
+            }
+            if (inv.invitation_status === 'rejected' || inv.invitation_status === 'declined') {
+                if (actionsEl) actionsEl.classList.add('hidden');
+                if (resultBanner) {
+                    resultBanner.classList.remove('hidden');
+                    resultBanner.style.background = '#f8fafc';
+                    resultBanner.style.borderColor = '#cbd5e1';
+                    resultBanner.style.color = '#334155';
+                }
+                if (resultMsg) resultMsg.textContent = 'This collaboration invitation was previously declined.';
+                if (viewBtn) viewBtn.classList.add('hidden');
+                sessionStorage.removeItem('pendingInviteToken');
+                return;
+            }
+
+            if (actionsEl) actionsEl.classList.remove('hidden');
+            const acceptBtn = document.getElementById('btnAcceptInvitation');
+            const declineBtn = document.getElementById('btnDeclineInvitation');
+
+            const handleRespond = async (choice) => {
+                if (acceptBtn) acceptBtn.disabled = true;
+                if (declineBtn) declineBtn.disabled = true;
+                try {
+                    const resp = await window.Api.respondToInvitationByToken(token, choice);
+                    sessionStorage.removeItem('pendingInviteToken');
+                    if (window.history && window.history.replaceState) {
+                        window.history.replaceState({}, document.title, window.location.pathname);
+                    }
+                    if (actionsEl) actionsEl.classList.add('hidden');
+                    if (resultBanner) {
+                        resultBanner.classList.remove('hidden');
+                        if (choice === 'accepted') {
+                            resultBanner.style.background = '#ecfdf5';
+                            resultBanner.style.borderColor = '#a7f3d0';
+                            resultBanner.style.color = '#065f46';
+                        } else {
+                            resultBanner.style.background = '#f8fafc';
+                            resultBanner.style.borderColor = '#cbd5e1';
+                            resultBanner.style.color = '#334155';
+                        }
+                    }
+                    if (resultMsg) resultMsg.textContent = resp.message;
+                    if (viewBtn) {
+                        if (choice === 'accepted') {
+                            viewBtn.classList.remove('hidden');
+                            viewBtn.onclick = () => this.navigateTo('view-review', { reportId: resp.report_id });
+                        } else {
+                            viewBtn.classList.add('hidden');
+                        }
+                    }
+                    this.showToast(resp.message);
+                } catch (e) {
+                    this.showToast(e.message || 'Unable to process invitation response.', true);
+                } finally {
+                    if (acceptBtn) acceptBtn.disabled = false;
+                    if (declineBtn) declineBtn.disabled = false;
+                }
+            };
+
+            if (acceptBtn) acceptBtn.onclick = () => handleRespond('accepted');
+            if (declineBtn) declineBtn.onclick = () => handleRespond('declined');
+        } catch (err) {
+            sessionStorage.removeItem('pendingInviteToken');
+            if (loadingEl) loadingEl.classList.add('hidden');
+            if (errEl) errEl.classList.remove('hidden');
+            if (errText) errText.textContent = err.message || 'This invitation link is invalid, expired, or belongs to a different Engineer account.';
         }
     },
 

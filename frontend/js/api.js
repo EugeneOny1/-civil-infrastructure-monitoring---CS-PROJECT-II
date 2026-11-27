@@ -420,33 +420,6 @@ const Api = {
         return res.json();
     },
 
-    // Citizen Report Feedback Notifications (Section 11)
-    async getNotifications() {
-        const res = await this.safeFetch(`${API_BASE}/users/notifications`, {
-            headers: this.getHeaders()
-        });
-        if (!res.ok) {
-            return { notifications: [], unread_count: 0 };
-        }
-        return res.json();
-    },
-
-    async markNotificationRead(notificationId) {
-        const res = await this.safeFetch(`${API_BASE}/users/notifications/${notificationId}/read`, {
-            method: 'PATCH',
-            headers: this.getHeaders()
-        });
-        return res.json();
-    },
-
-    async markAllNotificationsRead() {
-        const res = await this.safeFetch(`${API_BASE}/users/notifications/mark-all-read`, {
-            method: 'POST',
-            headers: this.getHeaders()
-        });
-        return res.json();
-    },
-
     // Engineer Analytics & Trends (FR-07, FR-09)
     async getSummary() {
         const res = await this.safeFetch(`${API_BASE}/analytics/summary`, {
@@ -541,8 +514,28 @@ const Api = {
             headers: this.getHeaders(),
             body: JSON.stringify({ response })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to update invitation status.');
+        const data = await this.parseResponsePayload(res);
+        if (!res.ok) throw this.buildHttpError(res, data, 'Failed to update invitation status.');
+        return data;
+    },
+
+    async getInvitationByToken(token) {
+        const res = await this.safeFetch(`${API_BASE}/reviews/invitations/${encodeURIComponent(token)}`, {
+            headers: this.getHeaders()
+        });
+        const data = await this.parseResponsePayload(res);
+        if (!res.ok) throw this.buildHttpError(res, data, 'Unable to load collaboration invitation.');
+        return data;
+    },
+
+    async respondToInvitationByToken(token, response) {
+        const res = await this.safeFetch(`${API_BASE}/reviews/invitations/${encodeURIComponent(token)}/respond`, {
+            method: 'POST',
+            headers: this.getHeaders(),
+            body: JSON.stringify({ response })
+        });
+        const data = await this.parseResponsePayload(res);
+        if (!res.ok) throw this.buildHttpError(res, data, 'Failed to respond to collaboration invitation.');
         return data;
     },
 
@@ -610,33 +603,6 @@ const Api = {
         return res.json();
     },
 
-    // OTP Resend & Google Sign-In
-    async resendOtp(email) {
-        const res = await this.safeFetch(`${API_BASE}/auth/resend-otp`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            throw new Error(data.error || 'Failed to resend OTP.');
-        }
-        return data;
-    },
-
-    async changePassword(old_password, new_password) {
-        const res = await this.safeFetch(`${API_BASE}/auth/change-password`, {
-            method: 'POST',
-            headers: this.getHeaders(false),
-            body: JSON.stringify({ old_password, new_password })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            throw new Error(data.error || 'Failed to change password.');
-        }
-        return data;
-    },
-
     // Interactive Map Data & Config
     async getMapConfig() {
         const res = await this.safeFetch(`${API_BASE}/reports/map/config`, {
@@ -685,9 +651,22 @@ const Api = {
             headers: this.getHeaders(false),
             body: JSON.stringify(reviewData)
         });
-        const data = await res.json();
+        const data = await this.parseResponsePayload(res);
         if (!res.ok) {
-            throw new Error(data.error || 'Direct report review failed.');
+            throw this.buildHttpError(res, data, 'Direct report review failed.');
+        }
+        return data;
+    },
+
+    async closeReportProfessionally(reportId, closureOutcome, reason) {
+        const res = await this.safeFetch(`${API_BASE}/reviews/report/${reportId}/professional-closure`, {
+            method: 'POST',
+            headers: this.getHeaders(false),
+            body: JSON.stringify({ closure_outcome: closureOutcome, reason })
+        });
+        const data = await this.parseResponsePayload(res);
+        if (!res.ok) {
+            throw this.buildHttpError(res, data, 'Failed to close report professionally.');
         }
         return data;
     },

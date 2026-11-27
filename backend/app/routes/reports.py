@@ -1042,6 +1042,34 @@ def get_map_reports():
         if rep_rvsi is None:
             rep_rvsi = 0.0
 
+        conf_score = meta.get('confidence_score')
+        if conf_score is None and assessment:
+            conf_score = assessment.get('confidence_score')
+        conf_score = float(conf_score or 0.0)
+
+        # Public-safe Professional Engineering Assessment summary (no PII, no private notes)
+        phys_assess = meta.get('physical_engineering_assessment') or {}
+        eng_assess = meta.get('engineer_assessment') or {}
+        override_det = eng_assess.get('override_details') or {}
+        prof_closure = meta.get('professional_closure') or {}
+        is_verified_or_later = rep_status in (
+            InfrastructureReport.STATUS_VERIFIED,
+            InfrastructureReport.STATUS_UNDER_REVIEW,
+            InfrastructureReport.STATUS_RESOLVED,
+        )
+        verified_class = (
+            override_det.get('corrected_defect_class')
+            or override_det.get('defect_class')
+            or (defect_c if is_verified_or_later else None)
+        )
+        professional_assessment = {
+            'verification_status': rep_status if is_verified_or_later else 'Awaiting Verification',
+            'verified_defect_class': verified_class,
+            'physical_severity': phys_assess.get('physical_severity') or phys_assess.get('category'),
+            'physical_standard': phys_assess.get('standard'),
+            'closure_outcome_label': prof_closure.get('label'),
+        }
+
         point = {
             'report_id': rep['_id'],
             'display_id': display_id,
@@ -1052,10 +1080,12 @@ def get_map_reports():
             'asset_type': asset_t,
             'defect_class': defect_c,
             'detected_classes': meta.get('detected_classes', [defect_c]),
+            'confidence_score': round(conf_score, 4),
             'relative_severity': rel_sev,
             'report_rvsi': float(rep_rvsi),
             'rvsi_score': float(rep_rvsi),
             'status': InfrastructureReport.normalize_lifecycle_status(rep.get('status')),
+            'professional_assessment': professional_assessment,
             'date_submitted': rep.get('date_submitted'),
             'image_url': f"/api/reports/images/{image['image_path']}" if image else None
         }

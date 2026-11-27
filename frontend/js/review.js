@@ -190,6 +190,11 @@ const Review = {
             btnSaveNb.addEventListener('click', () => this.saveInspectionNotebook());
         }
 
+        const btnProfClose = document.getElementById('btnProfessionalCloseReport');
+        if (btnProfClose) {
+            btnProfClose.addEventListener('click', () => this.handleProfessionalClosure());
+        }
+
         const btnAddCustom = document.getElementById('btnAddCustomObjective');
         if (btnAddCustom) {
             btnAddCustom.addEventListener('click', () => this.addCustomObjective());
@@ -2369,9 +2374,19 @@ const Review = {
             const res = await window.Api.updateInspectionNotebook(reportId, payload);
             if (res.inspection_notebook) {
                 this.currentNotebook.last_updated_at = res.inspection_notebook.last_updated_at;
+                if (Array.isArray(res.inspection_notebook.checklist)) {
+                    this.currentNotebook.checklist = res.inspection_notebook.checklist;
+                    this.renderChecklistItems();
+                }
                 if (this.currentReport.metadata) {
                     this.currentReport.metadata.inspection_notebook = res.inspection_notebook;
+                    if (res.inspection_progress) {
+                        this.currentReport.metadata.inspection_progress = res.inspection_progress;
+                    }
                 }
+            }
+            if (window.DefectMap?.loadMapData) {
+                window.DefectMap.loadMapData();
             }
 
             if (saveStatus) {
@@ -2407,6 +2422,35 @@ const Review = {
                     btnSave.innerHTML = "<i class='bx bx-save'></i> Save Notebook";
                 }
             }
+        }
+    },
+
+    async handleProfessionalClosure() {
+        const reportId = this.currentReport?.report_id || this.currentReport?._id;
+        if (!reportId) {
+            window.App?.showToast("Please select a defect report first.", true);
+            return;
+        }
+        const outcome = document.getElementById('closureOutcomeSelect')?.value || 'no_visible_defect';
+        const reasonInput = document.getElementById('closureReasonInput');
+        const reason = (reasonInput?.value || '').trim();
+        if (reason.length < 5) {
+            window.App?.showToast("Please enter a brief professional reason (at least 5 characters) before closing.", true);
+            return;
+        }
+        const btn = document.getElementById('btnProfessionalCloseReport');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await window.Api.closeReportProfessionally(reportId, outcome, reason);
+            if (reasonInput) reasonInput.value = '';
+            window.App?.showToast(res.message || "Report closed professionally.");
+            await this.loadReportForReview(reportId);
+            if (window.Dashboard?.loadDashboardData) window.Dashboard.loadDashboardData();
+            if (window.DefectMap?.loadMapData) window.DefectMap.loadMapData();
+        } catch (err) {
+            window.App?.showToast(err.message || "Failed to close report.", true);
+        } finally {
+            if (btn) btn.disabled = false;
         }
     }
 };

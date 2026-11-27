@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timezone, timedelta
 from flask import Blueprint, request, jsonify
 from ..models.review import ProfessionalReview
@@ -490,6 +491,114 @@ def review_by_report(current_user, report_id):
         'updated_at': now_iso
     }), 200
 
+VALID_CLOSURE_OUTCOMES = {
+    'no_visible_defect': 'No visible defect identified',
+    'unsuitable_image': 'Image unsuitable for reliable assessment',
+    'duplicate_or_invalid': 'Duplicate or invalid report',
+}
+
+
+@reviews_bp.route('/report/<report_id>/professional-closure', methods=['POST'])
+@role_required('engineer', 'admin')
+def professional_closure(current_user, report_id):
+    """
+    Allows a verified Engineer or Administrator to professionally close a report where
+    no visible defect is identified, the image is unsuitable for assessment, or the report
+    is a duplicate/invalid submission. Preserves original AI telemetry and applies the
+    existing Resolved lifecycle & 7-day operational map retention policy.
+    """
+    report = db_service.find_one('infrastructure_reports', {'_id': report_id})
+    if not report:
+        return jsonify({'error': 'Infrastructure report not found.'}), 404
+
+    current_status = InfrastructureReport.canonical_status(report.get('status', 'Received'))
+    if current_status == InfrastructureReport.STATUS_RESOLVED and current_user.get('role') != 'admin':
+        return jsonify({'error': 'This defect report is already resolved and in read-only mode.'}), 400
+
+    data = request.get_json() or {}
+    outcome = str(data.get('closure_outcome') or data.get('outcome') or '').strip().lower()
+    reason = str(data.get('reason') or data.get('notes') or '').strip()
+
+    if outcome not in VALID_CLOSURE_OUTCOMES:
+        return jsonify({
+            'error': f"Invalid closure_outcome. Permitted values: {', '.join(VALID_CLOSURE_OUTCOMES.keys())}"
+        }), 400
+
+    if len(reason) < 5:
+        return jsonify({
+            'error': 'A brief professional reason (at least 5 characters) is required when closing a report.'
+        }), 400
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    reviewer_id = str(current_user.get('_id') or current_user.get('user_id'))
+    reviewer_name = current_user.get('name', 'Verified Civil Engineer')
+    outcome_label = VALID_CLOSURE_OUTCOMES[outcome]
+
+    meta = report.get('metadata') or {}
+    submitter_id = str(report.get('user_id') or meta.get('submitted_by_id') or '')
+
+    meta['professional_closure'] = {
+        'outcome': outcome,
+        'label': outcome_label,
+        'reason': reason,
+        'closed_by': reviewer_name,
+        'closed_by_id': reviewer_id,
+        'closed_at': now_iso,
+    }
+    meta['resolved_at'] = now_iso
+    meta['requires_engineer_review'] = False
+    meta['engineer_decision'] = 'Closed'
+    meta['engineer_notes'] = reason
+    meta['reviewer_id'] = reviewer_id
+    meta['reviewed_by'] = reviewer_name
+    meta['reviewed_at'] = now_iso
+
+    history = meta.get('status_history', [])
+    history.append({
+        'status': InfrastructureReport.STATUS_RESOLVED,
+        'timestamp': now_iso,
+        'updated_by': f"{reviewer_name} (Reviewer)",
+        'reviewer_id': reviewer_id,
+        'closure_outcome': outcome,
+        'note': f"Professional closure ({outcome_label}): {reason}",
+    })
+    meta['status_history'] = history
+
+    db_service.update_many('safety_advisories', {'report_id': report_id}, {
+        'status': 'inactive',
+        'closed_at': now_iso,
+        'closed_reason': f'Professional closure: {outcome_label}',
+    })
+
+    db_service.update_one('infrastructure_reports', {'_id': report_id}, {
+        'status': InfrastructureReport.STATUS_RESOLVED,
+        'metadata': meta,
+        'last_updated_at': now_iso,
+    })
+
+    if submitter_id:
+        from ..services.notification_service import notification_service
+        notification_service.notify_citizen_report_status(
+            submitter_id=submitter_id,
+            report_id=report_id,
+            previous_status=current_status,
+            new_status=InfrastructureReport.STATUS_RESOLVED,
+            decision=outcome_label,
+            override_details=None,
+            original_class=meta.get('defect_class', 'Defect'),
+            original_severity=meta.get('relative_severity', 'Low'),
+            notes=reason,
+        )
+
+    return jsonify({
+        'message': f"Report closed professionally ({outcome_label}).",
+        'report_id': report_id,
+        'status': InfrastructureReport.STATUS_RESOLVED,
+        'professional_closure': meta['professional_closure'],
+        'resolved_at': now_iso,
+    }), 200
+
+
 @reviews_bp.route('/<assessment_id>', methods=['GET'])
 @role_required('engineer', 'admin')
 def get_review(current_user, assessment_id):
@@ -706,12 +815,14 @@ def add_collaborator(current_user, report_id):
     now_utc = datetime.now(timezone.utc)
     now_iso = now_utc.isoformat()
     expires_iso = (now_utc + timedelta(days=7)).isoformat()
+    invitation_token = secrets.token_urlsafe(32)
     new_collab = {
         'user_id': engineer_id,
         'name': target_user.get('name', 'Certified Engineer'),
         'email': target_user.get('email', ''),
         'role': role,
         'invitation_status': 'pending',
+        'invitation_token': invitation_token,
         'invited_by': current_user.get('name', 'Lead Engineer'),
         'invited_by_id': current_user_id,
         'invited_at': now_iso,
@@ -740,9 +851,14 @@ def add_collaborator(current_user, report_id):
         'last_updated_at': now_iso
     })
 
+    import os
     from ..services.notification_service import notification_service
     from ..services.email_service import email_service
     loc = meta.get('location_name') or report.get('location_name') or 'Monitored defect'
+    display_id = meta.get('display_id') or report.get('display_id') or report_id
+    base_url = (os.getenv('APP_BASE_URL') or request.url_root or '').rstrip('/')
+    invite_url = f"{base_url}/?invite_token={invitation_token}" if base_url else f"/?invite_token={invitation_token}"
+
     notification_service.create_notification(
         engineer_id,
         report_id,
@@ -757,14 +873,182 @@ def add_collaborator(current_user, report_id):
         role=role,
         report_id=report_id,
         location_name=loc,
+        invite_url=invite_url,
+        display_id=display_id,
     )
 
     return jsonify({
         'message': f"Engineer {target_user.get('name')} invited successfully.",
         'collaborator': new_collab,
         'collaborators': collaborators,
+        'invitation_token': invitation_token,
+        'invite_url': invite_url,
         'email_dispatched': bool(email_res.get('delivered', False))
     }), 201
+
+
+def _find_invitation_by_token(token: str):
+    """Locates the report and collaborator entry matching a secure invitation token."""
+    clean_tok = (token or '').strip()
+    if not clean_tok:
+        return None, None
+    for rep in db_service.find('infrastructure_reports'):
+        meta = rep.get('metadata') or {}
+        for c in (meta.get('collaborators') or []):
+            if c.get('invitation_token') == clean_tok:
+                return rep, c
+    return None, None
+
+
+@reviews_bp.route('/invitations/<token>', methods=['GET'])
+@role_required('engineer', 'admin')
+def get_invitation_details(current_user, token):
+    """
+    Retrieves safe invitation context for an authenticated verified Engineer opening an invitation link.
+    Enforces recipient identity matching and 7-day expiration without exposing Citizen PII.
+    """
+    report, collab = _find_invitation_by_token(token)
+    if not report or not collab:
+        return jsonify({'error': 'Collaboration invitation not found or has been revoked.'}), 404
+
+    current_user_id = str(current_user.get('_id') or current_user.get('user_id'))
+    if str(collab.get('user_id')) != current_user_id and current_user.get('role') != 'admin':
+        return jsonify({'error': 'Forbidden: This invitation was issued to a different Engineer account.'}), 403
+
+    meta = report.get('metadata') or {}
+    inv_status = str(collab.get('invitation_status') or 'pending').strip().lower()
+    exp_str = collab.get('expires_at')
+    if inv_status == 'pending' and exp_str:
+        try:
+            exp_dt = datetime.fromisoformat(exp_str)
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) > exp_dt:
+                collab['invitation_status'] = 'expired'
+                db_service.update_one('infrastructure_reports', {'_id': report['_id']}, {'metadata': meta})
+                return jsonify({
+                    'error': 'This collaboration invitation has expired. Please ask the Lead Engineer to send a new invitation.',
+                    'invitation_status': 'expired'
+                }), 410
+        except Exception:
+            pass
+
+    lead = meta.get('current_lead_engineer') or {}
+    lead_name = lead.get('name') or meta.get('assigned_engineer_name') or collab.get('invited_by', 'Lead Engineer')
+    display_id = meta.get('display_id') or report.get('display_id') or f"REP-{str(report['_id'])[-6:].upper()}"
+
+    return jsonify({
+        'invitation': {
+            'token': token,
+            'report_id': str(report['_id']),
+            'display_id': display_id,
+            'location_name': meta.get('location_name') or 'Monitored Infrastructure',
+            'asset_type': meta.get('asset_type') or 'Road / Pavement',
+            'defect_class': meta.get('defect_class') or 'Infrastructure Defect',
+            'lead_engineer_name': lead_name,
+            'invited_by': collab.get('invited_by') or lead_name,
+            'role': collab.get('role') or 'Collaborator',
+            'invitation_status': inv_status,
+            'invited_at': collab.get('invited_at'),
+            'expires_at': exp_str,
+            'invite_note': collab.get('invite_note') or ''
+        }
+    }), 200
+
+
+@reviews_bp.route('/invitations/<token>/respond', methods=['POST'])
+@role_required('engineer', 'admin')
+def respond_invitation_by_token(current_user, token):
+    """
+    Accepts or declines a collaboration invitation via its secure token.
+    Enforces recipient match, expiration, single-decision integrity, and preserves Lead Engineer ownership.
+    """
+    report, collab = _find_invitation_by_token(token)
+    if not report or not collab:
+        return jsonify({'error': 'Collaboration invitation not found or has been revoked.'}), 404
+
+    current_user_id = str(current_user.get('_id') or current_user.get('user_id'))
+    if str(collab.get('user_id')) != current_user_id and current_user.get('role') != 'admin':
+        return jsonify({'error': 'Forbidden: You may only respond to your own collaboration invitations.'}), 403
+
+    data = request.get_json() or {}
+    raw_resp = str(
+        data.get('response') or data.get('invitation_status') or data.get('action') or ''
+    ).strip().lower()
+    if raw_resp in ('accept', 'accepted'):
+        normalized_status = 'accepted'
+    elif raw_resp in ('reject', 'rejected', 'decline', 'declined'):
+        normalized_status = 'rejected'
+    else:
+        return jsonify({'error': "Response must be 'accepted' or 'declined'."}), 400
+
+    meta = report.get('metadata') or {}
+    current_inv_status = str(collab.get('invitation_status') or 'pending').strip().lower()
+    if current_inv_status == 'accepted':
+        return jsonify({'error': 'This collaboration invitation has already been accepted.'}), 409
+    if current_inv_status in ('rejected', 'declined'):
+        return jsonify({'error': 'This collaboration invitation has already been declined.'}), 409
+    if current_inv_status == 'expired':
+        return jsonify({'error': 'This collaboration invitation has expired.'}), 410
+
+    exp_str = collab.get('expires_at')
+    if exp_str:
+        try:
+            exp_dt = datetime.fromisoformat(exp_str)
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) > exp_dt:
+                collab['invitation_status'] = 'expired'
+                db_service.update_one('infrastructure_reports', {'_id': report['_id']}, {'metadata': meta})
+                return jsonify({'error': 'This collaboration invitation has expired. Please ask the Lead Engineer to send a new invitation.'}), 410
+        except Exception:
+            pass
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    collab['invitation_status'] = normalized_status
+    collab['responded_at'] = now_iso
+
+    history = meta.get('status_history', [])
+    history.append({
+        'status': report.get('status'),
+        'timestamp': now_iso,
+        'updated_by': current_user.get('name', 'Verified Engineer'),
+        'user_id': current_user_id,
+        'note': f"Collaboration invitation {normalized_status} by {collab.get('name', current_user.get('name'))} (role: {collab.get('role', 'Collaborator')})."
+    })
+    meta['status_history'] = history
+
+    report_id = str(report['_id'])
+    db_service.update_one('infrastructure_reports', {'_id': report_id}, {
+        'metadata': meta,
+        'last_updated_at': now_iso
+    })
+
+    inviter_id = collab.get('invited_by_id')
+    if inviter_id and str(inviter_id) != current_user_id:
+        from ..services.notification_service import notification_service
+        loc = meta.get('location_name') or 'Monitored defect'
+        notification_service.create_notification(
+            str(inviter_id),
+            report_id,
+            'assignment',
+            f"Collaboration {normalized_status.title()}",
+            f"{collab.get('name', 'Engineer')} has {normalized_status} the collaboration invite for {loc}."
+        )
+
+    display_id = meta.get('display_id') or report.get('display_id') or f"REP-{report_id[-6:].upper()}"
+    msg = (
+        "Invitation accepted. You can now view this defect report and participate in the assigned inspection."
+        if normalized_status == 'accepted'
+        else "Invitation declined. The Lead Engineer has been notified."
+    )
+    return jsonify({
+        'message': msg,
+        'invitation_status': normalized_status,
+        'report_id': report_id,
+        'display_id': display_id,
+        'collaborator': collab
+    }), 200
 
 
 @reviews_bp.route('/report/<report_id>/collaborators/respond', methods=['POST'])
@@ -1166,10 +1450,23 @@ def update_inspection_notebook(current_user, report_id):
 
     cl = data.get('checklist') or data.get('inspection_checklist')
     if cl is not None:
+        prev_by_key = {}
+        for prev in (notebook.get('checklist') or []):
+            if isinstance(prev, dict):
+                pkey = str(prev.get('id') or prev.get('text') or '')
+                if pkey:
+                    prev_by_key[pkey] = prev
+
         enriched_cl = []
         for item in cl:
             if isinstance(item, dict):
                 copy_item = dict(item)
+                pkey = str(copy_item.get('id') or copy_item.get('text') or '')
+                prev_item = prev_by_key.get(pkey, {})
+                prev_history = list(prev_item.get('na_history') or copy_item.get('na_history') or [])
+                was_na = bool(prev_item.get('is_na') or prev_item.get('status') in ('not_applicable', 'na'))
+                prev_reason = str(prev_item.get('na_reason') or '').strip()
+
                 is_na = bool(copy_item.get('is_na') or copy_item.get('status') in ('not_applicable', 'na'))
                 if is_na:
                     na_reason = str(copy_item.get('na_reason') or copy_item.get('reason') or '').strip()
@@ -1180,10 +1477,33 @@ def update_inspection_notebook(current_user, report_id):
                     copy_item['is_na'] = True
                     copy_item['status'] = 'not_applicable'
                     copy_item['na_reason'] = na_reason
-                    if not copy_item.get('na_by'):
+                    if not copy_item.get('na_by') or not was_na:
                         copy_item['na_by'] = author_name
                         copy_item['na_by_id'] = author_id
                         copy_item['na_at'] = copy_item.get('na_at') or now_iso
+                    if not was_na or prev_reason != na_reason:
+                        prev_history.append({
+                            'action': 'marked_na' if not was_na else 'updated_na_reason',
+                            'previous_reason': prev_reason or None,
+                            'reason': na_reason,
+                            'by': author_name,
+                            'by_id': author_id,
+                            'at': now_iso
+                        })
+                elif was_na:
+                    # Preserve prior N/A decision in audit history when re-enabled
+                    prev_history.append({
+                        'action': 're_enabled',
+                        'previous_reason': prev_reason or None,
+                        'reason': None,
+                        'by': author_name,
+                        'by_id': author_id,
+                        'at': now_iso
+                    })
+                    copy_item['is_na'] = False
+                if prev_history:
+                    copy_item['na_history'] = prev_history
+
                 is_done = bool(copy_item.get('completed') or copy_item.get('status') == 'completed')
                 if is_done and not copy_item.get('completed_by'):
                     copy_item['completed_by'] = author_name
@@ -1226,6 +1546,14 @@ def update_inspection_notebook(current_user, report_id):
         notebook['physical_engineering_assessment'] = p_fhwa
         meta['physical_engineering_assessment'] = p_fhwa
 
+    # Compute and persist 4-phase inspection progression (never auto-resolves final report)
+    progress = calculate_inspection_progress(
+        notebook.get('checklist') or [],
+        report.get('asset_type') or meta.get('asset_type') or ''
+    )
+    notebook['progress'] = progress
+    meta['inspection_progress'] = progress
+
     notebook['last_updated_at'] = now_iso
     notebook['last_updated_by'] = current_user.get('name', 'Civil Engineer')
     notebook['last_updated_by_id'] = str(current_user.get('_id') or current_user.get('user_id'))
@@ -1239,7 +1567,8 @@ def update_inspection_notebook(current_user, report_id):
 
     return jsonify({
         'message': 'Inspection notebook updated successfully.',
-        'inspection_notebook': notebook
+        'inspection_notebook': notebook,
+        'inspection_progress': progress
     }), 200
 
 

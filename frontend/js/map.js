@@ -552,19 +552,40 @@ const DefectMap = {
         const isEngineer = window.App?.currentUser?.role === 'engineer';
 
         const resolvedImgUrl = point.image_url ? (window.Api?.resolveImageUrl(point.image_url) || point.image_url) : '';
+        const confVal = Number(point.confidence_score || 0);
+        const confDisplay = (defect !== 'None Detected' && confVal > 0) ? `${Math.round(confVal * 100)}%` : '—';
+        const rvsiVal = (point.report_rvsi !== undefined && point.report_rvsi !== null) ? Number(point.report_rvsi).toFixed(1) : '0.0';
+        const prof = point.professional_assessment || {};
+        const profStatus = prof.verification_status || (status === 'Received' ? 'Awaiting Verification' : status);
+        const profClass = prof.verified_defect_class || (status === 'Received' ? 'Pending Engineer review' : defect);
+        const profPhys = prof.physical_severity
+            ? `${prof.physical_severity}${prof.physical_standard ? ` (${prof.physical_standard.replace('_', ' ')})` : ''}`
+            : 'Awaiting professional measurement';
+        const profOutcome = prof.closure_outcome_label || '';
 
         return `
-            <div class="map-popup-card" style="font-family: inherit; min-width: 240px; padding: 2px;">
+            <div class="map-popup-card" style="font-family: inherit; min-width: 255px; max-width: 310px; padding: 2px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:6px; margin-bottom:8px;">
                     <code style="font-weight:700; color:#1e293b; font-size:0.85rem;">${formattedId}</code>
-                    <span class="severity-pill ${sevClass}" style="font-size:0.7rem; padding:2px 8px;">${sev}</span>
-                </div>
-                ${resolvedImgUrl ? `<div style="width:100%; height:110px; border-radius:6px; overflow:hidden; margin-bottom:8px; background:#0f172a;"><img src="${resolvedImgUrl}" alt="Defect" style="width:100%; height:100%; object-fit:cover;" onerror="this.parentElement.style.display='none'"></div>` : ''}
-                <div style="font-size:0.9rem; font-weight:700; color:#0f172a; margin-bottom:3px;">${defect}</div>
-                <div style="font-size:0.78rem; color:#475569; margin-bottom:6px;"><i class='bx bx-map-pin'></i> ${location}</div>
-                <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:#64748b; margin-bottom:8px;">
-                    <span>Asset: <strong>${asset}</strong></span>
                     <span class="status-chip ${statusSlug}" style="font-size:0.7rem; padding:2px 8px;">${status}</span>
+                </div>
+                ${resolvedImgUrl ? `<div style="width:100%; height:105px; border-radius:6px; overflow:hidden; margin-bottom:8px; background:#0f172a;"><img src="${resolvedImgUrl}" alt="Defect" style="width:100%; height:100%; object-fit:cover;" onerror="this.parentElement.style.display='none'"></div>` : ''}
+                <div style="font-size:0.78rem; color:#475569; margin-bottom:6px;"><i class='bx bx-map-pin'></i> ${location} • <strong>${asset}</strong></div>
+
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:6px 8px; margin-bottom:6px; font-size:0.74rem;">
+                    <div style="font-weight:700; color:#334155; font-size:0.68rem; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:3px;">AI Preliminary Assessment</div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
+                        <span><strong>${defect}</strong> (${confDisplay} conf.)</span>
+                        <span class="severity-pill ${sevClass}" style="font-size:0.64rem; padding:1px 6px;">${sev}</span>
+                    </div>
+                    <div style="color:#64748b;">RVSI: <strong>${rvsiVal} / 100</strong></div>
+                </div>
+
+                <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:6px 8px; margin-bottom:8px; font-size:0.74rem;">
+                    <div style="font-weight:700; color:#166534; font-size:0.68rem; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:3px;">Professional Engineering Assessment</div>
+                    <div style="color:#1e293b;">Class: <strong>${profClass}</strong></div>
+                    <div style="color:#334155;">Measured Severity: <strong>${profPhys}</strong></div>
+                    <div style="color:#475569;">Status: <strong>${profStatus}</strong>${profOutcome ? ` • ${profOutcome}` : ''}</div>
                 </div>
                 ${(point.inspection_progress || status === 'Under Review') ? `
                     <div class="popup-inspection-phase-box" style="margin-bottom:8px; padding:6px 8px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px;">
@@ -1010,8 +1031,8 @@ const DefectMap = {
         this.map.closePopup();
 
         const marker = (reportId && this.reportMarkers[reportId]) ||
-                       (reportId && this.reportMarkers[String(reportId)]) ||
-                       (reportId && this.reportMarkers[`#${reportId}`]);
+            (reportId && this.reportMarkers[String(reportId)]) ||
+            (reportId && this.reportMarkers[`#${reportId}`]);
 
         let targetPos = marker ? marker.getLatLng() : null;
         if (!targetPos && lat !== null && lng !== null && !isNaN(Number(lat)) && !isNaN(Number(lng))) {
@@ -1053,8 +1074,8 @@ const DefectMap = {
         this.invalidateSize();
 
         const marker = (advisoryId && this.advisoryMarkers[advisoryId]) ||
-                       (reportId && this.advisoryMarkers[reportId]) ||
-                       (advisoryId && this.advisoryMarkers[String(advisoryId)]);
+            (reportId && this.advisoryMarkers[reportId]) ||
+            (advisoryId && this.advisoryMarkers[String(advisoryId)]);
 
         const targetPos = marker ? marker.getLatLng() : (lat && lng && !isNaN(lat) && !isNaN(lng) ? [lat, lng] : null);
         if (targetPos) {
@@ -1093,8 +1114,8 @@ const DefectMap = {
 
         setTimeout(() => {
             const marker = (reportId && this.reportMarkers[reportId]) ||
-                           (reportId && this.reportMarkers[String(reportId)]) ||
-                           (reportId && this.reportMarkers[`#${reportId}`]);
+                (reportId && this.reportMarkers[String(reportId)]) ||
+                (reportId && this.reportMarkers[`#${reportId}`]);
             if (marker) {
                 if (this.markerCluster && typeof this.markerCluster.hasLayer === 'function' && this.markerCluster.hasLayer(marker)) {
                     if (typeof this.markerCluster.zoomToShowLayer === 'function') {
