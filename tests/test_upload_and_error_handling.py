@@ -43,6 +43,8 @@ class TestProductionUploadAndErrorHandling(unittest.TestCase):
         # Authenticate citizen and engineer against isolated testing store
         cls.citizen_token = cls._login('citizen@strathmore.edu', 'Citizen@123')
         cls.engineer_token = cls._login('engineer@kenha.go.ke', 'Engineer@123')
+        assert cls.citizen_token, "Failed to authenticate seeded citizen test account"
+        assert cls.engineer_token, "Failed to authenticate seeded engineer test account"
 
     @classmethod
     def _login(cls, email, password):
@@ -297,7 +299,14 @@ function loadApiForLocation(locationObj, fetchImpl) {
         self.assertIn('OK_API_ERROR_TESTS', out)
 
     def test_04_backend_413_returns_json_and_creates_no_report(self):
-        """Verifies backend returns clean JSON on HTTP 413 without creating any report."""
+        """Verifies unauthenticated requests remain 401 and authenticated HTTP 413 returns clean JSON without creating any report."""
+        unauth_res = self.client.post(
+            '/api/reports',
+            data={'asset_type': 'Road / Pavement', 'location': 'Mombasa Road'},
+            content_type='multipart/form-data',
+        )
+        self.assertEqual(unauth_res.status_code, 401)
+
         before_count = len(db_service.find('infrastructure_reports', {}))
         original_limit = self.app.config.get('MAX_CONTENT_LENGTH')
         try:

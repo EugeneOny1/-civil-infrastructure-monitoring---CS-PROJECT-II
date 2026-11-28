@@ -28,21 +28,48 @@ class TestPreDefenseAuditAndRecovery(unittest.TestCase):
         with self.app.app_context():
             return create_access_token(user_dict)
 
-    def setUp(self):
-        # Clean test collections for isolated deterministic runs
-        for col in [
-            'users',
-            'infrastructure_reports',
-            'submitted_images',
-            'ai_assessments',
-            'engineer_reviews',
-            'notifications',
-            'safety_advisories',
-            'report_collaborators',
-        ]:
-            db_service.delete_many(col, {})
+    def _cleanup_isolated_records(self):
+        """Remove ONLY records created by this test class; never wipe seeded CI users or reports."""
+        test_emails = {
+            'admin.audit@infravision.test',
+            'citizen.audit@infravision.test',
+            'jecton.demo@infravision.test',
+            'verified.eng@infravision.test',
+            'dup.applicant@infravision.test',
+            'rej.applicant@infravision.test',
+            'regina.audit@infravision.test',
+        }
+        user_ids = set(getattr(self, 'created_user_ids', []))
+        for u in db_service.find('users', {}):
+            if str(u.get('email') or '').lower() in test_emails:
+                uid = str(u.get('_id') or u.get('user_id') or '')
+                if uid:
+                    user_ids.add(uid)
 
-        # Seed Admin and Citizen
+        report_ids = set(getattr(self, 'created_report_ids', []))
+        for r in db_service.find('infrastructure_reports', {}):
+            if str(r.get('user_id') or '') in user_ids:
+                rid = str(r.get('_id') or r.get('report_id') or '')
+                if rid:
+                    report_ids.add(rid)
+
+        for rid in report_ids:
+            db_service.delete_one('infrastructure_reports', {'_id': rid})
+            for col in ('submitted_images', 'ai_assessments', 'engineer_reviews', 'safety_advisories', 'report_collaborators'):
+                db_service.delete_many(col, {'report_id': rid})
+
+        for uid in user_ids:
+            db_service.delete_one('users', {'_id': uid})
+            for col in ('notifications', 'citizen_notifications'):
+                db_service.delete_many(col, {'user_id': uid})
+                db_service.delete_many(col, {'recipient_id': uid})
+
+    def setUp(self):
+        self.created_user_ids = []
+        self.created_report_ids = []
+        self._cleanup_isolated_records()
+
+        # Seed isolated Admin and Citizen (strictly @infravision.test domain)
         self.admin_id = db_service.insert('users', {
             'name': 'Admin Reviewer',
             'email': 'admin.audit@infravision.test',
@@ -51,6 +78,7 @@ class TestPreDefenseAuditAndRecovery(unittest.TestCase):
             'verification_status': 'verified',
             'two_factor_enabled': True,
         })
+        self.created_user_ids.append(str(self.admin_id))
         self.admin_token = self._make_token({
             'user_id': str(self.admin_id),
             'email': 'admin.audit@infravision.test',
@@ -67,6 +95,7 @@ class TestPreDefenseAuditAndRecovery(unittest.TestCase):
             'verification_status': 'verified',
             'two_factor_enabled': False,
         })
+        self.created_user_ids.append(str(self.citizen_id))
         self.citizen_token = self._make_token({
             'user_id': str(self.citizen_id),
             'email': 'citizen.audit@infravision.test',
@@ -74,6 +103,9 @@ class TestPreDefenseAuditAndRecovery(unittest.TestCase):
             'name': 'Citizen Reporter',
             'verification_status': 'verified',
         })
+
+    def tearDown(self):
+        self._cleanup_isolated_records()
 
     def _auth_headers(self, token):
         return {'Authorization': f'Bearer {token}'}
@@ -484,14 +516,14 @@ console.log(elements['batchObservationsList'].innerHTML);
         Verify EBK format validation (400) and duplicate/conflicting EBK protection (409)
         across registration, reapplication, and administrative approval.
         """
-        # Seed an already verified engineer holding A4582
+        # Seed an already verified engineer holding isolated test EBK A98582
         db_service.insert('users', {
             'name': 'Existing Verified Engineer',
             'email': 'verified.eng@infravision.test',
             'password_hash': 'hashed',
             'role': 'engineer',
             'engineering_category': 'Professional Engineer',
-            'professional_reg_no': 'A4582',
+            'professional_reg_no': 'A98582',
             'verification_status': 'verified',
             'two_factor_enabled': True,
         })
@@ -503,7 +535,7 @@ console.log(elements['batchObservationsList'].innerHTML);
             'password': 'StrongPassword1!',
             'role': 'engineer',
             'engineering_category': 'Professional Engineer',
-            'professional_reg_no': 'A4582',
+            'professional_reg_no': 'A98582',
         })
         self.assertEqual(dup_reg.status_code, 409)
 
@@ -514,7 +546,7 @@ console.log(elements['batchObservationsList'].innerHTML);
             'password_hash': 'hashed',
             'role': 'engineer',
             'engineering_category': 'Professional Engineer',
-            'professional_reg_no': 'A99901',
+            'professional_reg_no': 'A98901',
             'verification_status': 'rejected',
             'two_factor_enabled': True,
         })
@@ -543,13 +575,13 @@ console.log(elements['batchObservationsList'].innerHTML);
             json={
                 'name': 'Rejected Applicant',
                 'engineering_category': 'Professional Engineer',
-                'professional_reg_no': 'A4582',
+                'professional_reg_no': 'A98582',
             },
         )
         self.assertEqual(conflict_reapply.status_code, 409)
 
         # 3) Admin attempting to verify an account with conflicting EBK -> 409
-        db_service.update_one('users', {'_id': str(rej_id)}, {'professional_reg_no': 'A4582', 'verification_status': 'pending'})
+        db_service.update_one('users', {'_id': str(rej_id)}, {'professional_reg_no': 'A98582', 'verification_status': 'pending'})
         conflict_verify = self.client.put(
             f'/api/admin/users/{rej_id}/verify',
             headers=self._auth_headers(self.admin_token),
@@ -570,7 +602,7 @@ console.log(elements['batchObservationsList'].innerHTML);
             'password_hash': 'hashed',
             'role': 'engineer',
             'engineering_category': 'Professional Engineer',
-            'professional_reg_no': 'A4101',
+            'professional_reg_no': 'A98101',
             'verification_status': 'verified',
             'two_factor_enabled': True,
         })
