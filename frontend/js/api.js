@@ -341,6 +341,22 @@ const Api = {
         return data;
     },
 
+    async reapplyEngineerVerification(payload) {
+        const res = await this.safeFetch(`${API_BASE}/auth/engineer/reapply`, {
+            method: 'POST',
+            headers: this.getHeaders(),
+            body: JSON.stringify(payload)
+        });
+        const data = await this.parseResponsePayload(res);
+        if (!res.ok) {
+            throw this.buildHttpError(res, data, 'Failed to resubmit Engineer verification application.');
+        }
+        if (data.user) {
+            sessionStorage.setItem('user', JSON.stringify(data.user));
+        }
+        return data;
+    },
+
     async changePassword(current_password, new_password) {
         const res = await this.safeFetch(`${API_BASE}/auth/change-password`, {
             method: 'POST',

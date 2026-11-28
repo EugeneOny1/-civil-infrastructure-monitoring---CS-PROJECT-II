@@ -61,6 +61,17 @@ def register():
         ebk_valid, normalized_ebk, ebk_err = validate_ebk_registration(engineering_category, professional_reg_no)
         if not ebk_valid:
             return jsonify({'error': ebk_err}), 400
+        # Prevent duplicate/conflicting active EBK registration claims
+        existing_ebk_users = db_service.find('users', {'role': 'engineer'})
+        for other in existing_ebk_users:
+            other_ebk = str(other.get('professional_reg_no') or '').strip().upper()
+            if other_ebk == normalized_ebk.upper() and other.get('verification_status') in ('verified', 'pending'):
+                return jsonify({
+                    'error': (
+                        f"EBK registration number '{normalized_ebk}' is already associated with an active "
+                        "Engineer account. Please verify your registration number or contact a System Administrator."
+                    )
+                }), 409
         # Mandatory 2FA for professional engineers
         two_factor_enabled = True
         verification_status = 'pending'
@@ -655,7 +666,14 @@ def get_profile(current_user):
             'engineering_category': user_record.get('engineering_category', 'Graduate Engineer'),
             'professional_reg_no': user_record.get('professional_reg_no', 'N/A'),
             'verification_status': user_record.get('verification_status', 'pending'),
-            'organization': user_record.get('organization', '')
+            'organization': user_record.get('organization', ''),
+            'rejection_reason': user_record.get('rejection_reason'),
+            'rejection_notes': user_record.get('rejection_notes'),
+            'rejected_at': user_record.get('rejected_at'),
+            'rejected_by_name': user_record.get('rejected_by_name'),
+            'rejection_history': user_record.get('rejection_history') or [],
+            'resubmitted_at': user_record.get('resubmitted_at'),
+            'resubmission_count': int(user_record.get('resubmission_count') or 0)
         }
 
     user_dict = User.from_dict(user_record).to_dict()
@@ -737,6 +755,107 @@ def update_profile(current_user):
         'message': 'Profile information updated successfully.',
         'user': user_dict
     }), 200
+
+@auth_bp.route('/engineer/reapply', methods=['POST'])
+@login_required
+def reapply_engineer_verification(current_user):
+    """
+    Allows a rejected (or pending) Engineer applicant to correct professional registration
+    details (EBK category, EBK registration number, name, organization) and resubmit for
+    fresh Administrator verification. Preserves full rejection audit history and NEVER
+    auto-approves professional access.
+    """
+    user_id = str(current_user.get('_id') or current_user.get('user_id'))
+    user_record = db_service.find_one('users', {'_id': user_id})
+    if not user_record:
+        return jsonify({'error': 'User account not found.'}), 404
+
+    if user_record.get('role') != 'engineer':
+        return jsonify({'error': 'Only Engineer accounts may resubmit professional verification applications.'}), 403
+
+    if user_record.get('verification_status') == 'verified':
+        return jsonify({'error': 'Your Engineer account is already verified.'}), 400
+
+    data = request.get_json() or {}
+    name = str(data.get('name', user_record.get('name', ''))).strip()
+    organization = str(data.get('organization', user_record.get('organization', ''))).strip()
+    phone = str(data.get('phone', user_record.get('phone', ''))).strip()
+    engineering_category = str(
+        data.get('engineering_category') or data.get('professional_category') or user_record.get('engineering_category') or 'Professional Engineer'
+    ).strip()
+    professional_reg_no = str(
+        data.get('professional_reg_no') or data.get('ebk_reg_no') or ''
+    ).strip()
+
+    if not name:
+        return jsonify({'error': 'Full name is required.'}), 400
+
+    ebk_valid, normalized_ebk, ebk_err = validate_ebk_registration(engineering_category, professional_reg_no)
+    if not ebk_valid:
+        return jsonify({'error': ebk_err}), 400
+
+    # Uniqueness / conflicting EBK claim guard (having a number never proves ownership)
+    for other in db_service.find('users', {'role': 'engineer'}):
+        other_id = str(other.get('_id') or other.get('user_id') or '')
+        other_status = str(other.get('verification_status') or '').lower()
+        other_ebk = str(other.get('professional_reg_no') or other.get('ebk_reg_no') or '').strip().upper()
+        if other_id != user_id and other_status in ('verified', 'pending') and other_ebk and other_ebk == normalized_ebk:
+            return jsonify({
+                'error': (
+                    f"EBK registration number '{normalized_ebk}' is already associated with another Engineer application. "
+                    "Please verify your registration number or contact an Administrator if you believe there is a conflict."
+                )
+            }), 409
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    resubmission_count = int(user_record.get('resubmission_count') or 0) + 1
+    resubmission_history = list(user_record.get('resubmission_history') or [])
+    resubmission_history.append({
+        'resubmitted_at': now_iso,
+        'engineering_category': engineering_category,
+        'professional_reg_no': normalized_ebk,
+        'organization': organization,
+        'previous_status': user_record.get('verification_status')
+    })
+
+    updates = {
+        'name': name,
+        'organization': organization,
+        'phone': phone,
+        'engineering_category': engineering_category,
+        'professional_reg_no': normalized_ebk,
+        'ebk_reg_no': normalized_ebk,
+        'verification_status': 'pending',
+        'resubmitted_at': now_iso,
+        'resubmission_count': resubmission_count,
+        'resubmission_history': resubmission_history,
+        'updated_at': now_iso
+    }
+    db_service.update_one('users', {'_id': user_id}, updates)
+
+    # Notify Administrators of corrected Engineer application awaiting manual EBK verification
+    from ..services.notification_service import notification_service
+    for admin_u in db_service.find('users', {'role': 'admin'}):
+        admin_id = str(admin_u.get('_id') or admin_u.get('user_id') or '')
+        if admin_id:
+            notification_service.create_notification(
+                user_id=admin_id,
+                report_id=None,
+                event_type='engineer_registered',
+                title='Engineer Application Resubmitted for Review',
+                message=f"{name} resubmitted Engineer credentials ({engineering_category}, EBK: {normalized_ebk}) for manual EBK verification.",
+                metadata={'applicant_id': user_id, 'ebk_reg_no': normalized_ebk, 'resubmission_count': resubmission_count}
+            )
+
+    updated_user = db_service.find_one('users', {'_id': user_id})
+    user_dict = User.from_dict(updated_user).to_dict()
+    return jsonify({
+        'message': 'Your corrected Engineer application has been resubmitted and is now pending Administrator review.',
+        'user': user_dict,
+        'verification_status': 'pending',
+        'resubmission_count': resubmission_count
+    }), 200
+
 
 @auth_bp.route('/config', methods=['GET'])
 def get_auth_config():

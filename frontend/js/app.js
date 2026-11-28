@@ -39,7 +39,7 @@ const App = {
         const urlParams = new URLSearchParams(window.location.search);
         const reportParam = urlParams.get('report_id');
         const inviteToken = urlParams.get('invite_token') || sessionStorage.getItem('pendingInviteToken');
-        const requestedView = urlParams.get('view');
+        const requestedView = urlParams.get('view') || sessionStorage.getItem('pendingPostAuthView');
 
         if (inviteToken) {
             sessionStorage.setItem('pendingInviteToken', inviteToken);
@@ -58,7 +58,10 @@ const App = {
         }
 
         if (this.currentUser) {
-            if (reportParam && (this.currentUser.role === 'engineer' || this.currentUser.role === 'admin')) {
+            if (requestedView === 'view-profile') {
+                sessionStorage.removeItem('pendingPostAuthView');
+                this.openProfileView('info');
+            } else if (reportParam && (this.currentUser.role === 'engineer' || this.currentUser.role === 'admin')) {
                 this.navigateTo('view-review', { reportId: reportParam });
             } else if (this.currentUser.role === 'engineer' && this.currentUser.verification_status === 'verified') {
                 this.navigateTo('view-dashboard');
@@ -67,6 +70,10 @@ const App = {
             } else {
                 this.navigateTo('view-submit');
             }
+        } else if (requestedView === 'view-profile') {
+            sessionStorage.setItem('pendingPostAuthView', 'view-profile');
+            this.showAuthView('login');
+            this.showToast('Please sign in to review and update your Engineer application.');
         } else if (requestedView && document.getElementById(requestedView)) {
             this.navigateTo(requestedView);
         } else {
@@ -107,12 +114,13 @@ const App = {
             if (sideAvatar) sideAvatar.textContent = (user.name || user.email || 'U')[0].toUpperCase();
 
             const isVerified = user.verification_status === 'verified';
+            const isRejected = user.verification_status === 'rejected';
             if (verifEl) {
-                verifEl.textContent = isVerified ? 'Verified' : 'Pending Verification';
-                verifEl.className = `verification-badge ${isVerified ? 'verified' : 'pending'}`;
+                verifEl.textContent = isVerified ? 'Verified' : (isRejected ? 'Application Rejected' : 'Pending Verification');
+                verifEl.className = `verification-badge ${isVerified ? 'verified' : (isRejected ? 'rejected' : 'pending')}`;
             }
             if (dotEl) {
-                dotEl.className = `user-dot ${isVerified ? 'verified' : 'pending'}`;
+                dotEl.className = `user-dot ${isVerified ? 'verified' : (isRejected ? 'rejected' : 'pending')}`;
             }
 
             // Exact, explicit Role-Based Navigation:
@@ -701,10 +709,16 @@ const App = {
 
     routeUserAfterAuth(user) {
         if (!user) return;
+        const pendingView = sessionStorage.getItem('pendingPostAuthView');
+        if (pendingView === 'view-profile') {
+            sessionStorage.removeItem('pendingPostAuthView');
+            this.openProfileView('info');
+            return;
+        }
         const pendingToken = sessionStorage.getItem('pendingInviteToken');
         if (pendingToken && (user.role === 'engineer' || user.role === 'admin')) {
             if (user.role === 'engineer' && user.verification_status !== 'verified') {
-                this.showToast("Engineer account pending administrative verification. Professional tools locked.", true);
+                this.showToast("Engineer account requires administrative verification. Professional tools locked.", true);
                 this.navigateTo('view-submit');
                 return;
             }
@@ -714,6 +728,9 @@ const App = {
         if (user.role === 'engineer') {
             if (user.verification_status === 'verified') {
                 this.navigateTo('view-dashboard');
+            } else if (user.verification_status === 'rejected') {
+                this.showToast("Your Engineer accreditation application was not approved. Review the feedback and correct your details in Profile.", true);
+                this.openProfileView('info');
             } else {
                 this.showToast("Engineer account pending administrative verification. Professional tools locked.", true);
                 this.navigateTo('view-submit');
@@ -1292,8 +1309,8 @@ const App = {
                     <div style="display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.82rem;">
                         <div style="display: flex; justify-content: space-between;"><span style="color: #475569; font-weight: 500;">Reviewer:</span><strong style="color: #0f172a;">${reviewerName || 'Queue Pending'}</strong></div>
                         ${reviewDate ? `<div style="display: flex; justify-content: space-between;"><span style="color: #475569; font-weight: 500;">Validated Date:</span><span style="color: #1e293b; font-weight: 600;">${reviewDate}</span></div>` : ''}
-                        <div style="display: flex; justify-content: space-between; align-items: center;"><span style="color: #475569; font-weight: 500;">Next Action:</span><span style="font-weight: 600; color: #2563eb;">${nextAction}</span></div>
-                        ${followUpDate ? `<div style="display: flex; justify-content: space-between;"><span style="color: #475569; font-weight: 500;">Target Date:</span><strong style="color: #d97706;">${followUpDate}</strong></div>` : ''}
+                        <div style="display: flex; justify-content: space-between; align-items: center;"><span style="color: #475569; font-weight: 500;">Next Action:</span><span style="font-weight: 600; color: #2563eb;">${nextAction === 'Refer to maintenance / responsible asset team' ? 'Refer to maintenance / responsible asset team (Recorded Recommendation)' : nextAction}</span></div>
+                        ${followUpDate ? `<div style="display: flex; justify-content: space-between;"><span style="color: #475569; font-weight: 500;">Planned Target Date:</span><strong style="color: #d97706;">${followUpDate}</strong></div>` : ''}
                         
                         <!-- 7. Engineer Notes -->
                         <div style="border-top: 1px solid #e2e8f0; padding-top: 0.45rem; margin-top: 0.2rem;">
@@ -1347,12 +1364,22 @@ const App = {
                 const isUnread = !n.is_read;
                 const timeStr = n.created_at ? new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' }) : '';
                 const isAdvisory = n.event_type === 'safety_advisory' || n.category === 'safety_advisory' || (n.title && n.title.includes('Safety Advisory'));
+                const isEngDecision = n.event_type === 'engineer_verification_decision';
+                const isEngRejectedDecision = isEngDecision && (
+                    n.metadata?.status === 'rejected' ||
+                    n.metadata?.verification_status === 'rejected' ||
+                    (n.title && (n.title.toLowerCase().includes('attention') || n.title.toLowerCase().includes('not approved')))
+                );
                 const isCitizenLifecycle = ['verified', 'under_review', 'resolved', 'override'].includes(n.event_type) || (!isAdvisory && n.report_id && this.currentUser?.role === 'citizen');
                 const isEngineerReview = !isAdvisory && n.report_id && (this.currentUser?.role === 'engineer');
                 const isAdminGovernance = !isAdvisory && (this.currentUser?.role === 'admin' && (n.event_type === 'engineer_registered' || !n.report_id));
 
                 let linkText = '';
-                if (isAdvisory) {
+                if (isEngRejectedDecision) {
+                    linkText = 'Review and Correct Application →';
+                } else if (isEngDecision) {
+                    linkText = 'View Accreditation Status →';
+                } else if (isAdvisory) {
                     linkText = 'View on Infrastructure Map →';
                 } else if (isCitizenLifecycle) {
                     linkText = 'Track Report →';
@@ -1369,7 +1396,7 @@ const App = {
                 const lng = n.metadata?.longitude !== undefined ? n.metadata.longitude : (n.longitude !== undefined ? n.longitude : '');
 
                 return `
-                    <div class="notification-item ${isUnread ? 'unread' : ''}" data-id="${n.notification_id || n._id}" data-report-id="${n.report_id || ''}" data-is-advisory="${isAdvisory}" data-advisory-id="${advisoryId}" data-lat="${lat}" data-lng="${lng}">
+                    <div class="notification-item ${isUnread ? 'unread' : ''}" data-id="${n.notification_id || n._id}" data-event-type="${n.event_type || ''}" data-report-id="${n.report_id || ''}" data-is-advisory="${isAdvisory}" data-advisory-id="${advisoryId}" data-lat="${lat}" data-lng="${lng}">
                         <div class="notification-item-header">
                             <span class="notification-item-title">${n.title || 'Report Feedback'}</span>
                             <span class="notification-item-time">${timeStr}</span>
@@ -1384,6 +1411,7 @@ const App = {
             listEl.querySelectorAll('.notification-item').forEach(item => {
                 item.addEventListener('click', async () => {
                     const notifId = item.getAttribute('data-id');
+                    const eventType = item.getAttribute('data-event-type');
                     const reportId = item.getAttribute('data-report-id');
                     const isAdvisory = item.getAttribute('data-is-advisory') === 'true';
                     const advisoryId = item.getAttribute('data-advisory-id');
@@ -1408,7 +1436,9 @@ const App = {
                     }
                     document.getElementById('notificationDropdown')?.classList.add('hidden');
 
-                    if (isAdvisory) {
+                    if (eventType === 'engineer_verification_decision') {
+                        this.openProfileView('info');
+                    } else if (isAdvisory) {
                         this.navigateTo('view-map');
                         if (window.DefectMap) {
                             window.DefectMap.focusOnAdvisory(advisoryId, reportId, !isNaN(lat) ? lat : null, !isNaN(lng) ? lng : null);
@@ -2003,20 +2033,74 @@ const App = {
             if (phoneInp) phoneInp.value = u.phone || '';
             if (roleInp) roleInp.value = (u.role || 'citizen').toUpperCase();
 
-            // Engineer credentials panel (Section 9)
+            // Engineer credentials panel (Section 9 & Rejected Reapplication)
             const engBox = document.getElementById('profEngineerDetails');
             if (engBox) {
                 if (u.role === 'engineer' && data.engineering_details) {
                     engBox.classList.remove('hidden');
+                    const eng = data.engineering_details;
                     const catInp = document.getElementById('profEngCategory');
                     const regInp = document.getElementById('profEngRegNo');
                     const statInp = document.getElementById('profEngStatus');
                     const orgInp = document.getElementById('profOrganization');
+                    const rejBanner = document.getElementById('profRejectionBanner');
+                    const rejReasonEl = document.getElementById('profRejectionReasonText');
+                    const rejNotesWrap = document.getElementById('profRejectionNotesWrap');
+                    const rejNotesEl = document.getElementById('profRejectionNotesText');
+                    const rejGuidanceEl = document.getElementById('profRejectionGuidanceText');
+                    const resubmitActions = document.getElementById('profResubmitActions');
+                    const helpTextEl = document.getElementById('profEngineerHelpText');
 
-                    if (catInp) catInp.value = data.engineering_details.engineering_category || '';
-                    if (regInp) regInp.value = data.engineering_details.professional_reg_no || '';
-                    if (statInp) statInp.value = (data.engineering_details.verification_status || 'pending').toUpperCase();
-                    if (orgInp) orgInp.value = data.engineering_details.organization || '';
+                    const statusLower = (eng.verification_status || 'pending').toLowerCase();
+                    const isRejected = statusLower === 'rejected';
+
+                    if (catInp) {
+                        catInp.value = eng.engineering_category || 'Professional Engineer';
+                        catInp.disabled = !isRejected;
+                        catInp.classList.toggle('readonly-input', !isRejected);
+                    }
+                    if (regInp) {
+                        regInp.value = eng.professional_reg_no || '';
+                        regInp.readOnly = !isRejected;
+                        regInp.classList.toggle('readonly-input', !isRejected);
+                    }
+                    if (statInp) statInp.value = statusLower.toUpperCase();
+                    if (orgInp) orgInp.value = eng.organization || '';
+
+                    if (isRejected) {
+                        if (rejBanner) rejBanner.classList.remove('hidden');
+                        if (resubmitActions) resubmitActions.classList.remove('hidden');
+                        const reason = eng.rejection_reason || 'Accreditation could not be verified.';
+                        if (rejReasonEl) rejReasonEl.textContent = reason;
+                        if (eng.rejection_notes && rejNotesWrap && rejNotesEl) {
+                            rejNotesWrap.classList.remove('hidden');
+                            rejNotesEl.textContent = eng.rejection_notes;
+                        } else if (rejNotesWrap) {
+                            rejNotesWrap.classList.add('hidden');
+                        }
+                        if (rejGuidanceEl) {
+                            const guidanceMap = {
+                                'Unable to verify EBK registration': 'Check your EBK registration number, engineering category, and full name against the official Engineers Board of Kenya register (engineers.ebk.go.ke), correct any discrepancies below, and resubmit for review.',
+                                'EBK number appears incorrect': 'Verify the EBK prefix (B for Graduate, A for Professional, C/CE for Consulting) and digits on your EBK certificate, update the registration number and category below, and resubmit.',
+                                'Professional details do not match submitted registration': 'Ensure your Full Name, EBK Category, EBK Registration Number, and Organisation match your official EBK register entry, then resubmit.',
+                                'Professional information is incomplete': 'Complete your Full Name, Phone Number, Organisation/Ministry, EBK Category, and EBK Registration Number below, then resubmit.',
+                                'Duplicate/conflicting Engineer registration': 'If you entered another engineer’s EBK number by mistake, correct it below and resubmit. Otherwise, contact a System Administrator to resolve the conflicting registration.',
+                                'Other': 'Review the Administrator Note above, update the relevant profile or EBK accreditation fields below, and resubmit for manual re-verification.'
+                            };
+                            rejGuidanceEl.textContent = guidanceMap[reason] || guidanceMap['Other'];
+                        }
+                        if (helpTextEl) {
+                            helpTextEl.textContent = 'You may edit your Full Name, Organisation, EBK Category, and EBK Registration Number above and click "Resubmit Application for Review". Your account remains restricted from verified Engineer tools until manually approved by a System Administrator.';
+                        }
+                    } else {
+                        if (rejBanner) rejBanner.classList.add('hidden');
+                        if (resubmitActions) resubmitActions.classList.add('hidden');
+                        if (helpTextEl) {
+                            helpTextEl.textContent = statusLower === 'pending'
+                                ? 'Your Engineer accreditation is pending manual Administrator verification against the EBK Register. Citizen reporting tools remain available.'
+                                : 'Protected engineering credentials cannot be casually altered without administrative re-verification.';
+                        }
+                    }
                 } else {
                     engBox.classList.add('hidden');
                 }
@@ -2099,6 +2183,47 @@ const App = {
                 } finally {
                     saveBtn.disabled = false;
                     saveBtn.textContent = 'Save Profile Changes';
+                }
+            });
+        }
+
+        // Rejected Engineer Reapplication Submission
+        const resubmitBtn = document.getElementById('btnResubmitEngineerApp');
+        if (resubmitBtn) {
+            resubmitBtn.addEventListener('click', async () => {
+                const name = document.getElementById('profFullName')?.value.trim() || '';
+                const phone = document.getElementById('profPhone')?.value.trim() || '';
+                const organization = document.getElementById('profOrganization')?.value.trim() || '';
+                const engineering_category = document.getElementById('profEngCategory')?.value.trim() || 'Professional Engineer';
+                const professional_reg_no = document.getElementById('profEngRegNo')?.value.trim() || '';
+
+                if (!name || !professional_reg_no) {
+                    this.showToast('Full name and EBK registration number are required to resubmit.', true);
+                    return;
+                }
+
+                resubmitBtn.disabled = true;
+                const origHtml = resubmitBtn.innerHTML;
+                resubmitBtn.innerHTML = "<i class='bx bx-loader-alt bx-spin'></i> Resubmitting...";
+                try {
+                    const res = await window.Api.reapplyEngineerVerification({
+                        name,
+                        phone,
+                        organization,
+                        engineering_category,
+                        professional_reg_no
+                    });
+                    if (res.user) {
+                        this.currentUser = res.user;
+                        this.updateSessionUI();
+                    }
+                    await this.loadProfileData();
+                    this.showToast(res.message || 'Application resubmitted for manual Administrator verification.');
+                } catch (err) {
+                    this.showToast(err.message || 'Failed to resubmit application.', true);
+                } finally {
+                    resubmitBtn.disabled = false;
+                    resubmitBtn.innerHTML = origHtml;
                 }
             });
         }

@@ -562,6 +562,16 @@ const DefectMap = {
             ? `${prof.physical_severity}${prof.physical_standard ? ` (${prof.physical_standard.replace('_', ' ')})` : ''}`
             : 'Awaiting professional measurement';
         const profOutcome = prof.closure_outcome_label || '';
+        const profNextAction = prof.next_action || '';
+        const profFollowUp = prof.follow_up_date || '';
+        let profActionLine = '';
+        if (profNextAction === 'On-site inspection recommended') {
+            profActionLine = `<div style="color:#0369a1; margin-top:2px;">Next Step: <strong>On-site Inspection</strong>${profFollowUp ? ` (Target: ${profFollowUp})` : ''}</div>`;
+        } else if (profNextAction === 'Refer to maintenance / responsible asset team') {
+            profActionLine = `<div style="color:#b45309; margin-top:2px;">Recommendation: <strong>Maintenance Referral</strong> <span style="font-size:0.68rem; color:#64748b;">(Recorded — manual handoff)</span></div>`;
+        } else if (profNextAction) {
+            profActionLine = `<div style="color:#475569; margin-top:2px;">Next Step: <strong>${profNextAction}</strong></div>`;
+        }
 
         return `
             <div class="map-popup-card" style="font-family: inherit; min-width: 255px; max-width: 310px; padding: 2px;">
@@ -586,6 +596,7 @@ const DefectMap = {
                     <div style="color:#1e293b;">Class: <strong>${profClass}</strong></div>
                     <div style="color:#334155;">Measured Severity: <strong>${profPhys}</strong></div>
                     <div style="color:#475569;">Status: <strong>${profStatus}</strong>${profOutcome ? ` • ${profOutcome}` : ''}</div>
+                    ${profActionLine}
                 </div>
                 ${(point.inspection_progress || status === 'Under Review') ? `
                     <div class="popup-inspection-phase-box" style="margin-bottom:8px; padding:6px 8px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px;">

@@ -1118,16 +1118,25 @@ const Submission = {
         if (list) {
             list.innerHTML = reports.map((r, idx) => {
                 const rep = r.report || {};
-                const ai = r.assessment || {};
-                const repId = r.display_id || rep.display_id || (rep.report_id ? `#REP-${rep.report_id.slice(-6).toUpperCase()}` : `#OBS-${idx + 1}`);
-                const cls = ai.defect_class || 'Defect';
-                const sev = (ai.relative_severity || 'Low').toUpperCase();
-                const loc = rep.location_name || rep.metadata?.location_name || 'Corridor';
-                const conf = ai.confidence_score ? `${Math.round(ai.confidence_score * 100)}%` : '—';
+                const meta = rep.metadata || {};
+                const ai = r.ai_assessment || r.assessment || {};
+                const repId = r.display_id || rep.display_id || meta.display_id || (r.report_id ? `#REP-${String(r.report_id).slice(-6).toUpperCase()}` : `#OBS-${idx + 1}`);
+                const cls = ai.defect_class || r.defect_class || meta.defect_class || 'None Detected';
+                const sevRaw = ai.relative_severity || r.relative_severity || meta.relative_severity || 'Low';
+                const sev = String(sevRaw).toUpperCase();
+                const loc = r.location || rep.location_name || meta.location_name || 'Corridor';
+                const confNum = (ai.confidence_score !== undefined && ai.confidence_score !== null)
+                    ? Number(ai.confidence_score)
+                    : (r.confidence !== undefined && r.confidence !== null ? Number(r.confidence) : 0);
+                const conf = (cls !== 'None Detected' && confNum > 0) ? `${Math.round(confNum * 100)}%` : '—';
+                const rvsiVal = (ai.rvsi_score !== undefined && ai.rvsi_score !== null)
+                    ? Number(ai.rvsi_score)
+                    : (meta.report_rvsi !== undefined && meta.report_rvsi !== null ? Number(meta.report_rvsi) : null);
+                const rvsiBadge = rvsiVal !== null ? ` • RVSI ${rvsiVal.toFixed(1)}` : '';
                 return `
-                    <div style="background: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 0.6rem 0.8rem; display: flex; justify-content: space-between; align-items: center;">
+                    <div style="background: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 0.6rem 0.8rem; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
                         <div>
-                            <div style="font-size: 0.85rem; font-weight: 700; color: #38bdf8;">${repId} — ${cls} (${conf})</div>
+                            <div style="font-size: 0.85rem; font-weight: 700; color: #38bdf8;">${repId} — ${cls} (${conf}${rvsiBadge})</div>
                             <div style="font-size: 0.75rem; color: #94a3b8;"><i class='bx bx-map-pin'></i> ${loc}</div>
                         </div>
                         <span class="severity-pill ${sev.toLowerCase()}" style="font-size: 0.7rem; padding: 2px 8px;">${sev}</span>

@@ -1068,6 +1068,8 @@ def get_map_reports():
             'physical_severity': phys_assess.get('physical_severity') or phys_assess.get('category'),
             'physical_standard': phys_assess.get('standard'),
             'closure_outcome_label': prof_closure.get('label'),
+            'next_action': meta.get('next_action'),
+            'follow_up_date': meta.get('follow_up_date'),
         }
 
         point = {

@@ -56,6 +56,16 @@ def verify_professional_user(current_user, user_id):
     if new_status == 'rejected':
         rejection_reason = data.get('rejection_reason', '').strip() or 'Unable to verify submitted EBK registration'
         rejection_notes = data.get('rejection_notes', '').strip()
+        rejection_history = list(target.get('rejection_history') or [])
+        rejection_history.append({
+            'reason': rejection_reason,
+            'notes': rejection_notes,
+            'rejected_at': now_iso,
+            'rejected_by': admin_id,
+            'rejected_by_name': admin_name,
+            'ebk_reg_no': ebk_number,
+            'engineering_category': target.get('engineering_category') or ''
+        })
 
         update_fields = {
             'verification_status': 'rejected',
@@ -63,7 +73,8 @@ def verify_professional_user(current_user, user_id):
             'rejection_notes': rejection_notes,
             'rejected_at': now_iso,
             'rejected_by': admin_id,
-            'rejected_by_name': admin_name
+            'rejected_by_name': admin_name,
+            'rejection_history': rejection_history
         }
         db_service.update_one('users', {'_id': target['_id']}, update_fields)
 
@@ -97,14 +108,24 @@ def verify_professional_user(current_user, user_id):
         }), 200
 
     elif new_status == 'verified':
+        # Check whether another verified engineer already holds the same normalized EBK number
+        if ebk_number:
+            norm_ebk = ebk_number.strip().upper()
+            for other in db_service.find('users', {'role': 'engineer', 'verification_status': 'verified'}):
+                other_id = str(other.get('_id') or other.get('user_id') or '')
+                other_ebk = str(other.get('professional_reg_no') or other.get('ebk_reg_no') or '').strip().upper()
+                if other_id != target_id and other_ebk and other_ebk == norm_ebk:
+                    return jsonify({
+                        'error': f"EBK registration number '{norm_ebk}' is already verified on another Engineer account. Resolve the credential conflict manually before approving."
+                    }), 409
+
         update_fields = {
             'verification_status': 'verified',
             'verified_at': now_iso,
             'verified_by': admin_id,
             'verified_by_name': admin_name,
             'ebk_reg_no': ebk_number,
-            'rejection_reason': None,
-            'rejection_notes': None
+            'ebk_manual_check_recorded': True
         }
         db_service.update_one('users', {'_id': target['_id']}, update_fields)
 

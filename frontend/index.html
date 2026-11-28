@@ -1248,16 +1248,40 @@
                                 style="margin-top: 1rem; padding: 1.25rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: var(--radius-sm);">
                                 <h4 style="margin: 0 0 0.75rem 0; font-size: 0.95rem; color: #0f172a;">EBK Professional
                                     Accreditation</h4>
+
+                                <!-- Rejected Engineer Guidance & Resubmission Banner -->
+                                <div id="profRejectionBanner" class="hidden"
+                                    style="margin-bottom: 1rem; padding: 0.9rem 1rem; background: #fef2f2; border: 1px solid #fecaca; border-radius: var(--radius-sm); font-size: 0.85rem;">
+                                    <div
+                                        style="display:flex; align-items:center; gap:6px; font-weight:700; color:#b91c1c; margin-bottom:0.35rem;">
+                                        <i class='bx bx-error-circle' style="font-size:1.1rem;"></i>
+                                        <span>Engineer Accreditation Application Not Approved</span>
+                                    </div>
+                                    <div style="color:#7f1d1d; margin-bottom:0.3rem;">
+                                        <strong>Reason:</strong> <span id="profRejectionReasonText">—</span>
+                                    </div>
+                                    <div id="profRejectionNotesWrap" class="hidden"
+                                        style="color:#991b1b; margin-bottom:0.35rem;">
+                                        <strong>Administrator Note:</strong> <span id="profRejectionNotesText"></span>
+                                    </div>
+                                    <div id="profRejectionGuidanceText"
+                                        style="color:#475569; background:#ffffff; border:1px solid #fee2e2; border-radius:4px; padding:0.5rem 0.65rem; margin-top:0.4rem; line-height:1.45;">
+                                    </div>
+                                </div>
+
                                 <div class="form-row-2">
                                     <div class="form-group">
-                                        <label class="field-label">EBK Category</label>
-                                        <input type="text" id="profEngCategory" class="field-input readonly-input"
-                                            readonly>
+                                        <label for="profEngCategory" class="field-label">EBK Category</label>
+                                        <select id="profEngCategory" class="field-input readonly-input" disabled>
+                                            <option value="Graduate Engineer">Graduate Engineer (B)</option>
+                                            <option value="Professional Engineer">Professional Engineer (A)</option>
+                                            <option value="Consulting Engineer">Consulting Engineer (C / CE)</option>
+                                        </select>
                                     </div>
                                     <div class="form-group">
-                                        <label class="field-label">EBK Registration Number</label>
+                                        <label for="profEngRegNo" class="field-label">EBK Registration Number</label>
                                         <input type="text" id="profEngRegNo" class="field-input readonly-input"
-                                            readonly>
+                                            placeholder="e.g., A4582 or B12345" readonly>
                                     </div>
                                 </div>
                                 <div class="form-row-2">
@@ -1273,7 +1297,17 @@
                                             placeholder="e.g., KeNHA / KeRRA / MoTI">
                                     </div>
                                 </div>
-                                <p class="field-help-text" style="margin-top: 0.5rem;">
+                                <div id="profResubmitActions" class="hidden"
+                                    style="margin-top: 0.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem;">
+                                    <button type="button" class="btn-primary" id="btnResubmitEngineerApp">
+                                        <i class='bx bx-refresh'></i> Resubmit Application for Review
+                                    </button>
+                                    <span style="font-size: 0.78rem; color: #64748b;">
+                                        Resubmission returns your account to <strong>Pending Verification</strong> for
+                                        manual Administrator review against the EBK Register.
+                                    </span>
+                                </div>
+                                <p id="profEngineerHelpText" class="field-help-text" style="margin-top: 0.5rem;">
                                     Protected engineering credentials cannot be casually altered without administrative
                                     re-verification.
                                 </p>
@@ -2943,6 +2977,7 @@
                 </div>
             </div>
         </section>
+    </main>
 
         <!-- Compact Report Location Picker Modal (Section 2) -->
         <div class="modal-backdrop" id="locationPickerModal" role="dialog" aria-modal="true"
