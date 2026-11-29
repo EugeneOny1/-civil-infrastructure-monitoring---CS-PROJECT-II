@@ -460,13 +460,19 @@ def get_admin_dashboard(current_user):
         }
     }
 
+    pending_corrections_count = sum(
+        1 for c in db_service.find('report_correction_requests', {})
+        if c.get('status') == 'Pending'
+    )
+
     overview = {
         'total_users': total_users,
         'citizens_count': citizens_count,
         'engineers_count': engineers_count,
         'admins_count': admins_count,
         'verified_engineers_count': sum(1 for u in all_users if u.get('role') == 'engineer' and u.get('verification_status') == 'verified'),
-        'pending_engineers_count': len(pending_engineer_list)
+        'pending_engineers_count': len(pending_engineer_list),
+        'pending_corrections_count': pending_corrections_count
     }
 
     reports = {
@@ -476,7 +482,8 @@ def get_admin_dashboard(current_user):
         'received': received_count,
         'under_review': under_review_count,
         'verified': verified_count,
-        'resolved': resolved_count
+        'resolved': resolved_count,
+        'pending_corrections_count': pending_corrections_count
     }
 
     return jsonify({
@@ -489,3 +496,62 @@ def get_admin_dashboard(current_user):
         'governance_analytics': governance_analytics,
         'system_health': system_health
     }), 200
+
+
+# ============================================================================
+# ADMINISTRATOR REPORT CORRECTION GOVERNANCE ENDPOINTS
+# ============================================================================
+@admin_bp.route('/correction-requests', methods=['GET'])
+@role_required('admin')
+def list_admin_correction_requests(current_user):
+    """
+    Lists Citizen report correction requests for Administrator governance review.
+    Supports optional ?status=Pending|Approved|Rejected|All filter.
+    """
+    from ..services.correction_service import (
+        CORRECTION_COLLECTION,
+        STATUS_PENDING,
+        enrich_correction_request,
+    )
+
+    status_filter = (request.args.get('status') or 'All').strip()
+    all_reqs = db_service.find(
+        CORRECTION_COLLECTION,
+        {},
+        sort_key='created_at',
+        reverse=True,
+    )
+    pending_count = sum(1 for r in all_reqs if r.get('status') == STATUS_PENDING)
+    if status_filter and status_filter.lower() != 'all':
+        filtered = [r for r in all_reqs if str(r.get('status', '')).lower() == status_filter.lower()]
+    else:
+        filtered = all_reqs
+
+    enriched = [enrich_correction_request(r) for r in filtered]
+    return jsonify({
+        'correction_requests': enriched,
+        'count': len(enriched),
+        'pending_count': pending_count,
+    }), 200
+
+
+@admin_bp.route('/correction-requests/<request_id>/decision', methods=['POST'])
+@role_required('admin')
+def decide_admin_correction_request(current_user, request_id):
+    """
+    Exclusively allows Administrators to approve or reject a Pending Citizen
+    correction request with concurrency-safe atomic state transition.
+    """
+    from ..services.correction_service import decide_correction_request
+
+    data = request.get_json(silent=True) or {}
+    decision = data.get('decision', '')
+    rejection_reason = data.get('rejection_reason', '')
+
+    ok, payload, status_code = decide_correction_request(
+        request_id=request_id,
+        decision=decision,
+        admin_user=current_user,
+        rejection_reason=rejection_reason,
+    )
+    return jsonify(payload), status_code

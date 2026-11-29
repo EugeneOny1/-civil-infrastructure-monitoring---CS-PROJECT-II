@@ -63,11 +63,30 @@ def get_user_reports(current_user):
         image = db_service.find_one('submitted_images', {'report_id': rep['_id']})
         assessment = db_service.find_one('ai_assessments', {'image_id': image['_id']}) if image else None
         review = db_service.find_one('professional_reviews', {'assessment_id': assessment['_id']}) if assessment else None
+        corr_reqs = db_service.find(
+            'report_correction_requests',
+            {'report_id': str(rep['_id'])},
+            sort_key='created_at',
+            reverse=True,
+        )
+        latest_corr = None
+        if corr_reqs:
+            c0 = corr_reqs[0]
+            latest_corr = {
+                'request_id': c0.get('request_id') or c0.get('_id'),
+                'status': c0.get('status'),
+                'changed_fields': c0.get('changed_fields', []),
+                'reason': c0.get('reason', ''),
+                'rejection_reason': c0.get('rejection_reason', ''),
+                'created_at': c0.get('created_at'),
+                'decided_at': c0.get('decided_at'),
+            }
         results.append({
             'report': rep,
             'image_url': f"/api/reports/images/{image['image_path']}" if image else None,
             'assessment': assessment,
-            'review': review
+            'review': review,
+            'latest_correction_request': latest_corr,
         })
 
     return jsonify({'reports': results, 'count': len(results)}), 200

@@ -805,6 +805,59 @@ const Api = {
             throw err;
         }
         return data;
+    },
+
+    // Citizen–Administrator Report Correction Requests
+    async submitReportCorrection(reportId, payload) {
+        const res = await this.safeFetch(`${API_BASE}/reports/${encodeURIComponent(reportId)}/correction-requests`, {
+            method: 'POST',
+            headers: this.getHeaders(false),
+            body: JSON.stringify(payload)
+        });
+        const data = await this.parseResponsePayload(res);
+        if (!res.ok) {
+            throw this.buildHttpError(res, data, 'Failed to submit report correction request.');
+        }
+        return data;
+    },
+
+    async getReportCorrections(reportId) {
+        const res = await this.safeFetch(`${API_BASE}/reports/${encodeURIComponent(reportId)}/correction-requests`, {
+            headers: this.getHeaders()
+        });
+        const data = await this.parseResponsePayload(res);
+        if (!res.ok) {
+            throw this.buildHttpError(res, data, 'Failed to load correction requests.');
+        }
+        return data;
+    },
+
+    async getAdminCorrectionRequests(status = 'All') {
+        const qry = status ? `?status=${encodeURIComponent(status)}` : '';
+        const res = await this.safeFetch(`${API_BASE}/admin/correction-requests${qry}`, {
+            headers: this.getHeaders()
+        });
+        const data = await this.parseResponsePayload(res);
+        if (!res.ok) {
+            throw this.buildHttpError(res, data, 'Failed to load correction requests queue.');
+        }
+        return data;
+    },
+
+    async decideAdminCorrectionRequest(requestId, decision, rejectionReason = '') {
+        const res = await this.safeFetch(`${API_BASE}/admin/correction-requests/${encodeURIComponent(requestId)}/decision`, {
+            method: 'POST',
+            headers: this.getHeaders(false),
+            body: JSON.stringify({
+                decision,
+                rejection_reason: rejectionReason
+            })
+        });
+        const data = await this.parseResponsePayload(res);
+        if (!res.ok) {
+            throw this.buildHttpError(res, data, 'Failed to submit correction decision.');
+        }
+        return data;
     }
 };
 

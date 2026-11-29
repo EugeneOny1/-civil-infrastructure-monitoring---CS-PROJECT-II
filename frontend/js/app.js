@@ -19,6 +19,7 @@ const App = {
         this.bindProfileEvents();
         this.bindRejectionModal();
         this.bindAdminNoticeModal();
+        this.bindCorrectionWorkflowEvents();
 
         // Initialize submodules
         if (window.Submission) window.Submission.init();
@@ -58,9 +59,15 @@ const App = {
         }
 
         if (this.currentUser) {
+            const pendingReportId = reportParam || sessionStorage.getItem('pendingPostAuthReportId');
             if (requestedView === 'view-profile') {
                 sessionStorage.removeItem('pendingPostAuthView');
                 this.openProfileView('info');
+            } else if (requestedView === 'view-tracking' && pendingReportId) {
+                sessionStorage.removeItem('pendingPostAuthView');
+                sessionStorage.removeItem('pendingPostAuthReportId');
+                this.navigateTo('view-tracking');
+                setTimeout(() => this.selectTrackingReport(pendingReportId, true), 300);
             } else if (reportParam && (this.currentUser.role === 'engineer' || this.currentUser.role === 'admin')) {
                 this.navigateTo('view-review', { reportId: reportParam });
             } else if (this.currentUser.role === 'engineer' && this.currentUser.verification_status === 'verified') {
@@ -74,6 +81,11 @@ const App = {
             sessionStorage.setItem('pendingPostAuthView', 'view-profile');
             this.showAuthView('login');
             this.showToast('Please sign in to review and update your Engineer application.');
+        } else if (requestedView === 'view-tracking' && reportParam) {
+            sessionStorage.setItem('pendingPostAuthView', 'view-tracking');
+            sessionStorage.setItem('pendingPostAuthReportId', reportParam);
+            this.showAuthView('login');
+            this.showToast('Please sign in to view your report and correction status.');
         } else if (requestedView && document.getElementById(requestedView)) {
             this.navigateTo(requestedView);
         } else {
@@ -710,9 +722,17 @@ const App = {
     routeUserAfterAuth(user) {
         if (!user) return;
         const pendingView = sessionStorage.getItem('pendingPostAuthView');
+        const pendingReportId = sessionStorage.getItem('pendingPostAuthReportId');
         if (pendingView === 'view-profile') {
             sessionStorage.removeItem('pendingPostAuthView');
             this.openProfileView('info');
+            return;
+        }
+        if (pendingView === 'view-tracking' && pendingReportId) {
+            sessionStorage.removeItem('pendingPostAuthView');
+            sessionStorage.removeItem('pendingPostAuthReportId');
+            this.navigateTo('view-tracking');
+            setTimeout(() => this.selectTrackingReport(pendingReportId, true), 300);
             return;
         }
         const pendingToken = sessionStorage.getItem('pendingInviteToken');
@@ -1320,12 +1340,41 @@ const App = {
                     </div>
                 </div>
 
-                <!-- Section 24: Show on Map Action -->
-                ${(lat !== null && lng !== null && lat !== undefined && lng !== undefined) ? `
-                    <button type="button" class="btn-secondary btn-sm btn-show-on-map" style="width: 100%; margin-top: 0.5rem; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; color: #0284c7; border: 1px solid #bae6fd; background: #f0f9ff; padding: 8px 12px; border-radius: 6px; cursor: pointer; transition: all 0.15s ease;" onclick="window.App.navigateTo('view-map'); window.DefectMap?.showReportOnMap('${canonicalId}', ${lat}, ${lng});">
-                        <i class='bx bx-map-pin' style="font-size: 1.15rem;"></i> Show on Infrastructure Map
-                    </button>
-                ` : ''}
+                <!-- Section 24: Show on Map Action & Citizen Report Correction Request -->
+                ${(() => {
+                    const latestCorr = item.latest_correction_request || null;
+                    const isPendingCorr = latestCorr && latestCorr.status === 'Pending';
+                    let corrBoxHtml = '';
+                    if (latestCorr) {
+                        const cStatus = latestCorr.status || 'Pending';
+                        const cSlug = cStatus.toLowerCase();
+                        const cFields = (latestCorr.changed_fields || []).join(', ');
+                        corrBoxHtml = `
+                            <div class="correction-status-box ${cSlug}">
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                                    <strong><i class='bx bx-edit-alt'></i> Correction Request: ${cStatus}</strong>
+                                    ${cFields ? `<span style="font-size:0.72rem; opacity:0.85;">Fields: ${cFields}</span>` : ''}
+                                </div>
+                                ${cStatus === 'Rejected' && latestCorr.rejection_reason ? `<div style="margin-top:4px;"><strong>Administrator Explanation:</strong> ${latestCorr.rejection_reason}</div>` : ''}
+                                ${cStatus === 'Pending' ? `<div style="margin-top:3px; font-size:0.75rem;">Awaiting Administrator review. Original report values remain preserved.</div>` : ''}
+                                ${cStatus === 'Approved' ? `<div style="margin-top:3px; font-size:0.75rem;">Approved metadata changes have been applied; original values are archived in audit history.</div>` : ''}
+                            </div>
+                        `;
+                    }
+                    return `
+                        ${corrBoxHtml}
+                        <div style="display:flex; flex-wrap:wrap; gap:0.5rem; margin-top:0.5rem;">
+                            ${(lat !== null && lng !== null && lat !== undefined && lng !== undefined) ? `
+                                <button type="button" class="btn-secondary btn-sm btn-show-on-map" style="flex:1; min-width:150px; display:flex; align-items:center; justify-content:center; gap:6px; font-weight:600; color:#0284c7; border:1px solid #bae6fd; background:#f0f9ff; padding:8px 12px; border-radius:6px; cursor:pointer;" onclick="window.App.navigateTo('view-map'); window.DefectMap?.showReportOnMap('${canonicalId}', ${lat}, ${lng});">
+                                    <i class='bx bx-map-pin' style="font-size:1.1rem;"></i> Show on Map
+                                </button>
+                            ` : ''}
+                            <button type="button" class="btn-secondary btn-sm" id="btnOpenCitizenCorrection" ${isPendingCorr ? 'disabled title="A correction request is already pending review"' : ''} style="flex:1; min-width:150px; display:flex; align-items:center; justify-content:center; gap:6px; font-weight:600; padding:8px 12px; border-radius:6px; cursor:${isPendingCorr ? 'not-allowed' : 'pointer'}; opacity:${isPendingCorr ? '0.6' : '1'};" onclick="window.App.openCitizenCorrectionModal('${canonicalId}')">
+                                <i class='bx bx-edit-alt' style="font-size:1.05rem;"></i> ${isPendingCorr ? 'Correction Pending' : 'Request Correction'}
+                            </button>
+                        </div>
+                    `;
+                })()}
             </div>
         `;
 
@@ -1370,7 +1419,9 @@ const App = {
                     n.metadata?.verification_status === 'rejected' ||
                     (n.title && (n.title.toLowerCase().includes('attention') || n.title.toLowerCase().includes('not approved')))
                 );
-                const isCitizenLifecycle = ['verified', 'under_review', 'resolved', 'override'].includes(n.event_type) || (!isAdvisory && n.report_id && this.currentUser?.role === 'citizen');
+                const isCorrectionCitizen = ['correction_submitted', 'correction_approved', 'correction_rejected'].includes(n.event_type);
+                const isCorrectionAdmin = n.event_type === 'correction_requested' && this.currentUser?.role === 'admin';
+                const isCitizenLifecycle = isCorrectionCitizen || ['verified', 'under_review', 'resolved', 'override'].includes(n.event_type) || (!isAdvisory && n.report_id && this.currentUser?.role === 'citizen');
                 const isEngineerReview = !isAdvisory && n.report_id && (this.currentUser?.role === 'engineer');
                 const isAdminGovernance = !isAdvisory && (this.currentUser?.role === 'admin' && (n.event_type === 'engineer_registered' || !n.report_id));
 
@@ -1379,6 +1430,10 @@ const App = {
                     linkText = 'Review and Correct Application →';
                 } else if (isEngDecision) {
                     linkText = 'View Accreditation Status →';
+                } else if (isCorrectionAdmin) {
+                    linkText = 'Review Correction Request →';
+                } else if (isCorrectionCitizen) {
+                    linkText = 'View Report & Correction Status →';
                 } else if (isAdvisory) {
                     linkText = 'View on Infrastructure Map →';
                 } else if (isCitizenLifecycle) {
@@ -1438,6 +1493,16 @@ const App = {
 
                     if (eventType === 'engineer_verification_decision') {
                         this.openProfileView('info');
+                    } else if (eventType === 'correction_requested' && this.currentUser?.role === 'admin') {
+                        this.navigateTo('view-admin-dashboard');
+                        setTimeout(() => {
+                            document.getElementById('adminCorrectionsQueueCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }, 250);
+                    } else if (['correction_submitted', 'correction_approved', 'correction_rejected'].includes(eventType) && reportId) {
+                        this.navigateTo('view-tracking');
+                        setTimeout(() => {
+                            this.selectTrackingReport(reportId, true);
+                        }, 250);
                     } else if (isAdvisory) {
                         this.navigateTo('view-map');
                         if (window.DefectMap) {
@@ -1479,6 +1544,18 @@ const App = {
                 `${data.reports.open_reports} Open / Under Review`;
             document.getElementById('dashResolutionRate').textContent =
                 `${data.reports.resolution_rate_percent}%`;
+
+            // Pending Report Corrections KPI
+            const pendingCorrCount = data.overview?.pending_corrections_count ?? data.reports?.pending_corrections_count ?? 0;
+            const pendingCorrEl = document.getElementById('dashPendingCorrections');
+            const pendingCorrFooter = document.getElementById('dashPendingCorrectionsFooter');
+            if (pendingCorrEl) pendingCorrEl.textContent = pendingCorrCount;
+            if (pendingCorrFooter) {
+                pendingCorrFooter.textContent = pendingCorrCount > 0
+                    ? `${pendingCorrCount} awaiting review — click to open`
+                    : 'No pending requests';
+            }
+            this.loadAdminCorrectionRequests(this.adminCorrectionFilter || 'Pending');
 
             // Pending Engineer Alert Banner
             const alertBanner = document.getElementById('adminPendingAlertBanner');
@@ -2500,6 +2577,506 @@ const App = {
         } catch (err) {
             console.warn('[Landing] Failed loading recent public reports:', err);
             grid.innerHTML = `<div class="landing-recent-empty">Recent monitoring activity is currently unavailable.</div>`;
+        }
+    },
+
+    // ========================================================================
+    // CITIZEN–ADMINISTRATOR REPORT CORRECTION WORKFLOW
+    // ========================================================================
+    adminCorrectionFilter: 'Pending',
+    adminCorrectionItems: [],
+    activeAdminCorrection: null,
+    activeCitizenCorrectionReport: null,
+    adminCorrectionMiniMap: null,
+
+    bindCorrectionWorkflowEvents() {
+        // KPI card click / keyboard opens & focuses the inline queue on Admin Dashboard
+        const kpiCard = document.getElementById('kpiPendingCorrectionsCard');
+        const focusCorrectionQueue = () => {
+            this.adminCorrectionFilter = 'Pending';
+            document.querySelectorAll('#adminCorrectionFilterGroup [data-corr-status]').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('data-corr-status') === 'Pending');
+            });
+            this.loadAdminCorrectionRequests('Pending');
+            document.getElementById('adminCorrectionsQueueCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        };
+        if (kpiCard) {
+            kpiCard.addEventListener('click', focusCorrectionQueue);
+            kpiCard.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    focusCorrectionQueue();
+                }
+            });
+        }
+
+        // Queue filter pills
+        document.querySelectorAll('#adminCorrectionFilterGroup [data-corr-status]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const st = btn.getAttribute('data-corr-status') || 'Pending';
+                this.adminCorrectionFilter = st;
+                document.querySelectorAll('#adminCorrectionFilterGroup [data-corr-status]').forEach(b => {
+                    b.classList.toggle('active', b === btn);
+                });
+                this.loadAdminCorrectionRequests(st);
+            });
+        });
+
+        // Citizen correction modal close & submit
+        const closeCit = () => this.closeCitizenCorrectionModal();
+        document.getElementById('btnCloseCitizenCorrection')?.addEventListener('click', closeCit);
+        document.getElementById('btnCancelCitizenCorrection')?.addEventListener('click', closeCit);
+        document.getElementById('citizenCorrectionModal')?.addEventListener('click', (e) => {
+            if (e.target && e.target.id === 'citizenCorrectionModal') closeCit();
+        });
+
+        const citForm = document.getElementById('formCitizenCorrection');
+        if (citForm) {
+            citForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                await this.submitCitizenCorrectionForm();
+            });
+        }
+
+        // Admin review correction modal controls
+        const closeAdm = () => this.closeAdminCorrectionModal();
+        document.getElementById('btnCloseAdminCorrection')?.addEventListener('click', closeAdm);
+        document.getElementById('btnCancelAdminCorrection')?.addEventListener('click', closeAdm);
+        document.getElementById('adminCorrectionReviewModal')?.addEventListener('click', (e) => {
+            if (e.target && e.target.id === 'adminCorrectionReviewModal') closeAdm();
+        });
+
+        document.getElementById('btnOpenApproveCorrection')?.addEventListener('click', () => {
+            if (!this.activeAdminCorrection) return;
+            const labels = this.activeAdminCorrection.field_labels || {};
+            const fields = (this.activeAdminCorrection.changed_fields || []).map(f => labels[f] || f);
+            const listEl = document.getElementById('admCorrConfirmFieldsList');
+            if (listEl) listEl.textContent = fields.join(', ');
+            document.getElementById('admCorrRejectBox')?.classList.add('hidden');
+            document.getElementById('admCorrApproveConfirmBox')?.classList.remove('hidden');
+            document.getElementById('admCorrModalError')?.classList.add('hidden');
+        });
+        document.getElementById('btnCancelApproveConfirm')?.addEventListener('click', () => {
+            document.getElementById('admCorrApproveConfirmBox')?.classList.add('hidden');
+        });
+        document.getElementById('btnFinalApproveCorrection')?.addEventListener('click', async () => {
+            await this.executeAdminCorrectionDecision('approve');
+        });
+
+        document.getElementById('btnOpenRejectCorrection')?.addEventListener('click', () => {
+            document.getElementById('admCorrApproveConfirmBox')?.classList.add('hidden');
+            document.getElementById('admCorrRejectBox')?.classList.remove('hidden');
+            document.getElementById('admCorrModalError')?.classList.add('hidden');
+            document.getElementById('admCorrRejectionReasonInput')?.focus();
+        });
+        document.getElementById('btnCancelRejectBox')?.addEventListener('click', () => {
+            document.getElementById('admCorrRejectBox')?.classList.add('hidden');
+        });
+        document.getElementById('btnFinalRejectCorrection')?.addEventListener('click', async () => {
+            await this.executeAdminCorrectionDecision('reject');
+        });
+
+        // Escape key closes whichever correction modal is open
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            if (document.getElementById('adminCorrectionReviewModal')?.classList.contains('active')) {
+                this.closeAdminCorrectionModal();
+            } else if (document.getElementById('citizenCorrectionModal')?.classList.contains('active')) {
+                this.closeCitizenCorrectionModal();
+            }
+        });
+    },
+
+    openCitizenCorrectionModal(reportId) {
+        const item = (this.trackingItems || []).find(it => {
+            const r = it.report || {};
+            return String(r._id || r.report_id) === String(reportId);
+        });
+        if (!item) {
+            this.showToast('Unable to locate report details for correction.', true);
+            return;
+        }
+        const rep = item.report || {};
+        const meta = rep.metadata || {};
+        this.activeCitizenCorrectionReport = rep;
+
+        const rawId = rep.display_id || meta.display_id || `#REP-${String(rep._id || reportId).slice(-6).toUpperCase()}`;
+        const refEl = document.getElementById('citCorrReportRef');
+        if (refEl) refEl.textContent = rawId.startsWith('#') ? rawId : `#${rawId}`;
+
+        const locEl = document.getElementById('citCorrLocation');
+        const landEl = document.getElementById('citCorrLandmark');
+        const latEl = document.getElementById('citCorrLat');
+        const lngEl = document.getElementById('citCorrLng');
+        const descEl = document.getElementById('citCorrDescription');
+        const reasonEl = document.getElementById('citCorrReason');
+        const errEl = document.getElementById('citCorrErrorBanner');
+        const geoHint = document.getElementById('citCorrGeoHint');
+
+        const curLat = rep.latitude ?? meta.latitude ?? '';
+        const curLng = rep.longitude ?? meta.longitude ?? '';
+
+        if (locEl) locEl.value = meta.location_name || '';
+        if (landEl) landEl.value = meta.landmark || '';
+        if (latEl) latEl.value = curLat !== null && curLat !== undefined && curLat !== '' ? Number(curLat).toFixed(6) : '';
+        if (lngEl) lngEl.value = curLng !== null && curLng !== undefined && curLng !== '' ? Number(curLng).toFixed(6) : '';
+        if (descEl) descEl.value = rep.description || '';
+        if (reasonEl) reasonEl.value = '';
+        if (errEl) {
+            errEl.textContent = '';
+            errEl.classList.add('hidden');
+        }
+
+        const st = rep.status || 'Received';
+        if (geoHint) {
+            if (st === 'Resolved') {
+                geoHint.textContent = 'This report is Resolved — geographic coordinates cannot be modified, though text clarifications may still be requested.';
+            } else if (st === 'Verified' || st === 'Under Review') {
+                geoHint.textContent = `This report is ${st} — material relocations (>25m) are restricted to preserve engineering assessment integrity.`;
+            } else {
+                geoHint.textContent = 'Leave coordinates unchanged unless the reported map pin was placed incorrectly.';
+            }
+        }
+
+        document.getElementById('citizenCorrectionModal')?.classList.add('active');
+        document.body.classList.add('correction-modal-open');
+        locEl?.focus();
+    },
+
+    closeCitizenCorrectionModal() {
+        document.getElementById('citizenCorrectionModal')?.classList.remove('active');
+        document.body.classList.remove('correction-modal-open');
+        this.activeCitizenCorrectionReport = null;
+    },
+
+    async submitCitizenCorrectionForm() {
+        const rep = this.activeCitizenCorrectionReport;
+        if (!rep) return;
+        const reportId = rep._id || rep.report_id;
+        const meta = rep.metadata || {};
+
+        const errEl = document.getElementById('citCorrErrorBanner');
+        const showErr = (msg) => {
+            if (errEl) {
+                errEl.textContent = msg;
+                errEl.classList.remove('hidden');
+            }
+        };
+
+        const location_name = document.getElementById('citCorrLocation')?.value.trim() || '';
+        const landmark = document.getElementById('citCorrLandmark')?.value.trim() || '';
+        const description = document.getElementById('citCorrDescription')?.value.trim() || '';
+        const latRaw = document.getElementById('citCorrLat')?.value.trim() || '';
+        const lngRaw = document.getElementById('citCorrLng')?.value.trim() || '';
+        const reason = document.getElementById('citCorrReason')?.value.trim() || '';
+
+        if (reason.length < 5) {
+            showErr('Please provide a brief reason (at least 5 characters) explaining why this correction is needed.');
+            return;
+        }
+
+        const payload = { reason };
+        if (location_name !== (meta.location_name || '').trim()) payload.location_name = location_name;
+        if (landmark !== (meta.landmark || '').trim()) payload.landmark = landmark;
+        if (description !== (rep.description || '').trim()) payload.description = description;
+
+        const origLat = rep.latitude ?? meta.latitude ?? null;
+        const origLng = rep.longitude ?? meta.longitude ?? null;
+        if (latRaw !== '' || lngRaw !== '') {
+            if (latRaw === '' || lngRaw === '') {
+                showErr('Please enter both latitude and longitude together.');
+                return;
+            }
+            const parsedLat = Number(latRaw);
+            const parsedLng = Number(lngRaw);
+            if (Number.isNaN(parsedLat) || Number.isNaN(parsedLng)) {
+                showErr('Latitude and longitude must be valid numeric coordinates.');
+                return;
+            }
+            const latDiff = origLat === null || Math.abs(parsedLat - Number(origLat)) > 1e-6;
+            const lngDiff = origLng === null || Math.abs(parsedLng - Number(origLng)) > 1e-6;
+            if (latDiff || lngDiff) {
+                payload.latitude = parsedLat;
+                payload.longitude = parsedLng;
+            }
+        }
+
+        if (Object.keys(payload).length <= 1) {
+            showErr('Please modify at least one permitted field before submitting a correction request.');
+            return;
+        }
+
+        const submitBtn = document.getElementById('btnSubmitCitizenCorrection');
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Submitting...';
+        }
+        try {
+            const res = await window.Api.submitReportCorrection(reportId, payload);
+            this.closeCitizenCorrectionModal();
+            this.showToast(res.message || 'Correction request submitted for Administrator review.');
+            await this.loadTrackingData();
+            this.selectTrackingReport(reportId, false);
+            this.loadNotifications();
+        } catch (err) {
+            showErr(err.message || 'Failed to submit correction request.');
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = "<i class='bx bx-send'></i> Submit Correction Request";
+            }
+        }
+    },
+
+    async loadAdminCorrectionRequests(statusFilter = 'Pending') {
+        const tbody = document.getElementById('adminCorrectionsTableBody');
+        if (!tbody) return;
+        try {
+            const data = await window.Api.getAdminCorrectionRequests(statusFilter);
+            const items = data.correction_requests || [];
+            this.adminCorrectionItems = items;
+
+            const pendingEl = document.getElementById('dashPendingCorrections');
+            const footerEl = document.getElementById('dashPendingCorrectionsFooter');
+            if (pendingEl && typeof data.pending_count === 'number') {
+                pendingEl.textContent = data.pending_count;
+            }
+            if (footerEl && typeof data.pending_count === 'number') {
+                footerEl.textContent = data.pending_count > 0
+                    ? `${data.pending_count} awaiting review — click to open`
+                    : 'No pending requests';
+            }
+
+            if (items.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#86868b; padding:1.25rem;">No ${statusFilter === 'All' ? '' : statusFilter.toLowerCase() + ' '}correction requests found.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = items.map(req => {
+                const ctx = req.report_context || {};
+                const labels = req.field_labels || {};
+                const changed = (req.changed_fields || []).map(f => labels[f] || f).join(', ');
+                const dt = req.created_at ? new Date(req.created_at).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+                const st = req.status || 'Pending';
+                const chipClass = st === 'Approved' ? 'verified' : (st === 'Rejected' ? 'rejected' : 'pending');
+                const btnLabel = st === 'Pending' ? 'Review' : 'View';
+                return `
+                    <tr>
+                        <td><code>${ctx.display_id || req.display_id || req.report_id}</code></td>
+                        <td><strong>${ctx.citizen_name || req.requested_by_name || 'Citizen'}</strong></td>
+                        <td>${changed || 'Metadata'}</td>
+                        <td style="font-size:0.78rem; color:#475569;">${dt}</td>
+                        <td><span class="status-chip ${chipClass}">${st}</span></td>
+                        <td>
+                            <button type="button" class="btn-secondary btn-sm" onclick="window.App.openAdminCorrectionModal('${req.request_id}')">
+                                ${btnLabel}
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        } catch (err) {
+            console.warn('[Admin Corrections] Failed to load queue:', err);
+        }
+    },
+
+    openAdminCorrectionModal(requestId) {
+        const req = (this.adminCorrectionItems || []).find(r => String(r.request_id) === String(requestId));
+        if (!req) return;
+        this.activeAdminCorrection = req;
+
+        const ctx = req.report_context || {};
+        const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+        setTxt('admCorrDisplayId', ctx.display_id || req.display_id || req.report_id);
+        setTxt('admCorrAssetType', ctx.asset_type || 'Road / Pavement');
+        setTxt('admCorrDefectClass', ctx.defect_class || 'Pavement Distress');
+        setTxt('admCorrCitizenName', ctx.citizen_name || req.requested_by_name || 'Citizen Reporter');
+        setTxt('admCorrSubmittedDate', ctx.date_submitted ? new Date(ctx.date_submitted).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+        setTxt('admCorrCitizenReason', req.reason || '—');
+        setTxt('admCorrRequestedAt', req.created_at ? new Date(req.created_at).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+        setTxt('adminCorrModalSub', `Request ${req.request_id} • Status: ${req.status}`);
+
+        const statusBadge = document.getElementById('admCorrLifecycleStatus');
+        if (statusBadge) {
+            const lc = ctx.lifecycle_status || 'Received';
+            statusBadge.textContent = lc;
+            statusBadge.className = `status-chip ${lc.toLowerCase().replace(/\s+/g, '-')}`;
+        }
+
+        const photoBox = document.getElementById('admCorrPhotoBox');
+        const photoImg = document.getElementById('admCorrPhotoPreview');
+        if (ctx.image_url && photoImg && photoBox) {
+            photoImg.src = window.Api.resolveImageUrl(ctx.image_url);
+            photoBox.classList.remove('hidden');
+        } else if (photoBox) {
+            photoBox.classList.add('hidden');
+        }
+
+        // Build 2-column code-review diff showing ONLY changed fields
+        const diffEl = document.getElementById('admCorrDiffContainer');
+        const orig = req.original_values || {};
+        const prop = req.proposed_values || {};
+        const labels = req.field_labels || {};
+        const changedFields = req.changed_fields || [];
+        const fmtVal = (v) => (v === null || v === undefined || String(v).trim() === '') ? '—' : String(v);
+
+        if (diffEl) {
+            const rows = changedFields.map(f => `
+                <div class="correction-diff-row">
+                    <div class="correction-diff-field">${labels[f] || f}</div>
+                    <div class="correction-diff-old">
+                        <span class="correction-diff-mobile-label">Current Report</span>
+                        ${fmtVal(orig[f])}
+                    </div>
+                    <div class="correction-diff-new">
+                        <span class="correction-diff-mobile-label">Proposed Correction</span>
+                        ${fmtVal(prop[f])}
+                    </div>
+                </div>
+            `).join('');
+            diffEl.innerHTML = `
+                <div class="correction-diff-head">
+                    <div>Field</div>
+                    <div>Current Report</div>
+                    <div>Proposed Correction</div>
+                </div>
+                ${rows}
+            `;
+        }
+
+        // Previous decision metadata (if already Approved or Rejected)
+        const decMetaEl = document.getElementById('admCorrDecisionMeta');
+        if (decMetaEl) {
+            if (req.status !== 'Pending') {
+                const decDate = req.decided_at ? new Date(req.decided_at).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+                decMetaEl.textContent = `${req.status} by ${req.reviewed_by_name || 'Admin'}${decDate ? ` on ${decDate}` : ''}${req.rejection_reason ? ` — Reason: ${req.rejection_reason}` : ''}`;
+                decMetaEl.classList.remove('hidden');
+            } else {
+                decMetaEl.classList.add('hidden');
+            }
+        }
+
+        // Reset inline panels & show decision controls ONLY for Pending requests
+        document.getElementById('admCorrApproveConfirmBox')?.classList.add('hidden');
+        document.getElementById('admCorrRejectBox')?.classList.add('hidden');
+        const rejInput = document.getElementById('admCorrRejectionReasonInput');
+        if (rejInput) rejInput.value = '';
+        const errEl = document.getElementById('admCorrModalError');
+        if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+        const actionGroup = document.getElementById('admCorrActionGroup');
+        if (actionGroup) actionGroup.classList.toggle('hidden', req.status !== 'Pending');
+
+        // Open modal + lock background scroll
+        document.getElementById('adminCorrectionReviewModal')?.classList.add('active');
+        document.body.classList.add('correction-modal-open');
+
+        // Compact read-only Leaflet mini-map ONLY when coordinates changed
+        const mapSection = document.getElementById('admCorrMapSection');
+        if (req.has_coordinate_change && mapSection) {
+            mapSection.classList.remove('hidden');
+            const distBadge = document.getElementById('admCorrDistanceBadge');
+            if (distBadge) {
+                distBadge.textContent = typeof req.distance_meters === 'number' ? `Shift: ${req.distance_meters.toFixed(1)} m` : '';
+            }
+            setTimeout(() => {
+                this.renderAdminCorrectionMiniMap(orig.latitude, orig.longitude, prop.latitude, prop.longitude);
+            }, 120);
+        } else if (mapSection) {
+            mapSection.classList.add('hidden');
+            this.destroyAdminCorrectionMiniMap();
+        }
+    },
+
+    destroyAdminCorrectionMiniMap() {
+        if (this.adminCorrectionMiniMap) {
+            try { this.adminCorrectionMiniMap.remove(); } catch (_) {}
+            this.adminCorrectionMiniMap = null;
+        }
+    },
+
+    renderAdminCorrectionMiniMap(origLat, origLng, propLat, propLng) {
+        this.destroyAdminCorrectionMiniMap();
+        const container = document.getElementById('adminCorrectionMiniMap');
+        if (!container || typeof L === 'undefined') return;
+
+        const hasOrig = origLat !== null && origLat !== undefined && origLng !== null && origLng !== undefined;
+        const hasProp = propLat !== null && propLat !== undefined && propLng !== null && propLng !== undefined;
+        if (!hasOrig && !hasProp) return;
+
+        const center = hasProp ? [Number(propLat), Number(propLng)] : [Number(origLat), Number(origLng)];
+        const map = L.map(container, {
+            center,
+            zoom: 16,
+            dragging: false,
+            touchZoom: false,
+            doubleClickZoom: false,
+            scrollWheelZoom: false,
+            boxZoom: false,
+            keyboard: false,
+            zoomControl: false,
+            attributionControl: false,
+        });
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+
+        const pts = [];
+        if (hasOrig) {
+            const pOrig = [Number(origLat), Number(origLng)];
+            pts.push(pOrig);
+            L.circleMarker(pOrig, { radius: 8, fillColor: '#2563eb', color: '#ffffff', weight: 2, fillOpacity: 0.95 })
+                .bindTooltip('Original Location', { direction: 'top' })
+                .addTo(map);
+        }
+        if (hasProp) {
+            const pProp = [Number(propLat), Number(propLng)];
+            pts.push(pProp);
+            L.circleMarker(pProp, { radius: 8, fillColor: '#ea580c', color: '#ffffff', weight: 2, fillOpacity: 0.95 })
+                .bindTooltip('Proposed Location', { direction: 'top' })
+                .addTo(map);
+        }
+        if (pts.length === 2) {
+            L.polyline(pts, { color: '#64748b', weight: 2, dashArray: '4, 5' }).addTo(map);
+            map.fitBounds(L.latLngBounds(pts).pad(0.45), { maxZoom: 17 });
+        }
+        this.adminCorrectionMiniMap = map;
+        setTimeout(() => { try { map.invalidateSize(); } catch (_) {} }, 150);
+    },
+
+    closeAdminCorrectionModal() {
+        document.getElementById('adminCorrectionReviewModal')?.classList.remove('active');
+        document.body.classList.remove('correction-modal-open');
+        this.destroyAdminCorrectionMiniMap();
+        this.activeAdminCorrection = null;
+    },
+
+    async executeAdminCorrectionDecision(decision) {
+        if (!this.activeAdminCorrection) return;
+        const reqId = this.activeAdminCorrection.request_id;
+        const errEl = document.getElementById('admCorrModalError');
+        const showErr = (msg) => {
+            if (errEl) { errEl.textContent = msg; errEl.classList.remove('hidden'); }
+        };
+
+        let rejectionReason = '';
+        if (decision === 'reject') {
+            rejectionReason = document.getElementById('admCorrRejectionReasonInput')?.value.trim() || '';
+            if (rejectionReason.length < 5) {
+                showErr('Please provide a clear rejection explanation (at least 5 characters).');
+                return;
+            }
+        }
+
+        const btnId = decision === 'approve' ? 'btnFinalApproveCorrection' : 'btnFinalRejectCorrection';
+        const btn = document.getElementById(btnId);
+        if (btn) btn.disabled = true;
+        try {
+            const res = await window.Api.decideAdminCorrectionRequest(reqId, decision, rejectionReason);
+            this.closeAdminCorrectionModal();
+            this.showToast(res.message || `Correction request ${decision}d.`);
+            await this.loadAdminDashboard();
+        } catch (err) {
+            showErr(err.message || `Failed to ${decision} correction request.`);
+        } finally {
+            if (btn) btn.disabled = false;
         }
     },
 

@@ -1417,3 +1417,78 @@ def get_public_recent_reports():
         'reports': public_items,
         'count': len(public_items)
     }), 200
+
+
+# ============================================================================
+# CITIZEN POST-SUBMISSION REPORT CORRECTION REQUESTS
+# ============================================================================
+@reports_bp.route('/<report_id>/correction-requests', methods=['POST'])
+@login_required
+def submit_report_correction_request(current_user, report_id):
+    """
+    Allows the original submitting Citizen to request audited metadata corrections
+    (location_name, landmark, description, latitude, longitude) on their report.
+    Original report evidence, AI outputs, RVSI, and professional findings remain immutable.
+    """
+    from ..services.correction_service import (
+        CORRECTION_COLLECTION,
+        STATUS_PENDING,
+        validate_correction_submission,
+        create_correction_request,
+    )
+
+    live_report = db_service.find_one('infrastructure_reports', {'_id': report_id})
+    if not live_report:
+        return jsonify({'error': 'Infrastructure report not found.'}), 404
+
+    user_id = str(current_user.get('_id') or current_user.get('user_id') or '')
+    owner_id = str(live_report.get('user_id') or '')
+    if not user_id or user_id != owner_id:
+        return jsonify({'error': 'Only the original submitting Citizen can request corrections for this report.'}), 403
+
+    # Prevent conflicting simultaneous pending correction requests for the same report
+    existing_for_report = db_service.find(CORRECTION_COLLECTION, {'report_id': str(report_id)})
+    if any(r.get('status') == STATUS_PENDING for r in existing_for_report):
+        return jsonify({
+            'error': 'A correction request for this report is already pending Administrator review.'
+        }), 409
+
+    payload = request.get_json(silent=True)
+    ok, err_msg, status_code, validated = validate_correction_submission(payload, live_report)
+    if not ok:
+        return jsonify({'error': err_msg}), status_code
+
+    created = create_correction_request(live_report, current_user, validated)
+    return jsonify({
+        'message': 'Correction request submitted and queued for Administrator review.',
+        'correction_request': created,
+    }), 201
+
+
+@reports_bp.route('/<report_id>/correction-requests', methods=['GET'])
+@login_required
+def list_report_correction_requests(current_user, report_id):
+    """
+    Lists correction requests for a specific report (strictly report owner or Administrator).
+    """
+    from ..services.correction_service import CORRECTION_COLLECTION
+
+    live_report = db_service.find_one('infrastructure_reports', {'_id': report_id})
+    if not live_report:
+        return jsonify({'error': 'Infrastructure report not found.'}), 404
+
+    user_id = str(current_user.get('_id') or current_user.get('user_id') or '')
+    owner_id = str(live_report.get('user_id') or '')
+    if current_user.get('role') != 'admin' and user_id != owner_id:
+        return jsonify({'error': 'Access denied.'}), 403
+
+    reqs = db_service.find(
+        CORRECTION_COLLECTION,
+        {'report_id': str(report_id)},
+        sort_key='created_at',
+        reverse=True,
+    )
+    return jsonify({
+        'correction_requests': reqs,
+        'count': len(reqs),
+    }), 200
