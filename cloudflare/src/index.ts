@@ -99,7 +99,7 @@ export class InfraVisionContainer extends Container<Env> {
   // Required for outbound HTTPS/TLS to MongoDB Atlas, Azure Blob Storage, Open-Meteo, and SMTP
   enableInternet = true;
 
-  constructor(ctx: DurableObjectState, env: Env) {
+  constructor(ctx: ConstructorParameters<typeof Container<Env>>[0], env: Env) {
     super(ctx, env);
     this.envVars = buildContainerEnv(env);
   }
