@@ -31,6 +31,8 @@ export interface Env {
   ACS_EMAIL_CONNECTION_STRING?: string;
   ACS_EMAIL_SENDER?: string;
   ENABLE_ACS_EMAIL?: string;
+  BREVO_API_KEY?: string;
+  BREVO_SENDER_EMAIL?: string;
 }
 
 const FORWARDED_ENV_KEYS: ReadonlyArray<keyof Env> = [
@@ -59,6 +61,8 @@ const FORWARDED_ENV_KEYS: ReadonlyArray<keyof Env> = [
   "ENABLE_ACS_EMAIL",
   "ACS_EMAIL_CONNECTION_STRING",
   "ACS_EMAIL_SENDER",
+  "BREVO_API_KEY",
+  "BREVO_SENDER_EMAIL",
 ];
 
 function buildContainerEnv(env: Env): Record<string, string> {

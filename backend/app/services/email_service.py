@@ -4,10 +4,12 @@ Supports real SMTP email delivery (Gmail, SendGrid, Mailgun, Strathmore/Enterpri
 with graceful demo fallback when external credentials are not yet configured.
 """
 
+import json
 import os
 import smtplib
 import secrets
 import string
+import urllib.request
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime, timezone, timedelta
@@ -138,9 +140,66 @@ class EmailService:
         password = os.getenv('SMTP_PASSWORD', '').strip()
         return bool(host and user and password)
 
+    def is_brevo_configured(self) -> bool:
+        """
+        Checks if Brevo Transactional Email HTTPS API (Port 443) is configured.
+        Used in environments like Cloudflare Containers where outbound SMTP ports are restricted.
+        """
+        try:
+            from flask import current_app
+            if current_app and current_app.config.get('TESTING'):
+                return False
+        except Exception:
+            pass
+        api_key = os.getenv('BREVO_API_KEY', '').strip()
+        sender = (
+            os.getenv('BREVO_SENDER_EMAIL', '').strip()
+            or os.getenv('SMTP_SENDER', '').strip()
+            or os.getenv('SMTP_USER', '').strip()
+        )
+        return bool(api_key and sender)
+
+    def _send_via_brevo_https(
+        self,
+        to_email: str,
+        to_name: str,
+        subject: str,
+        text_content: str,
+        html_content: str,
+        sender_name: str = 'InfraVision Security',
+        timeout: int = 10,
+    ) -> None:
+        """Dispatches an email via Brevo v3 HTTPS API (port 443)."""
+        api_key = os.getenv('BREVO_API_KEY', '').strip()
+        sender_email = (
+            os.getenv('BREVO_SENDER_EMAIL', '').strip()
+            or os.getenv('SMTP_SENDER', '').strip()
+            or os.getenv('SMTP_USER', '').strip()
+        )
+        payload = json.dumps({
+            'sender': {'name': sender_name, 'email': sender_email},
+            'to': [{'email': to_email, 'name': to_name or to_email}],
+            'subject': subject,
+            'htmlContent': html_content,
+            'textContent': text_content,
+        }).encode('utf-8')
+        req = urllib.request.Request(
+            'https://api.brevo.com/v3/smtp/email',
+            data=payload,
+            headers={
+                'api-key': api_key,
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+            },
+            method='POST',
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status < 200 or resp.status >= 300:
+                raise RuntimeError(f'BrevoHTTPStatus:{resp.status}')
+
     def is_configured(self) -> bool:
-        """Checks if real email transport (SMTP primary, or explicitly enabled ACS) is configured."""
-        return self.is_smtp_configured() or self.is_acs_configured()
+        """Checks if real email transport (SMTP, Brevo HTTPS, or explicitly enabled ACS) is configured."""
+        return self.is_smtp_configured() or self.is_brevo_configured() or self.is_acs_configured()
 
     def _open_smtp_connection(self, host: str, port: int, use_tls: bool, timeout: int = 10):
         """Opens an SMTP or SMTP_SSL connection with proper RFC 3207 EHLO/STARTTLS handshake."""
@@ -171,6 +230,9 @@ class EmailService:
                 return True, "Operational (Azure Communication Services Email)"
             except Exception as e:
                 return False, f"Degraded ACS ({type(e).__name__})"
+
+        if self.is_brevo_configured():
+            return True, "Operational (Brevo HTTPS Email API)"
 
         if not self.is_smtp_configured():
             return False, "Unconfigured (Missing SMTP credentials)"
@@ -320,7 +382,34 @@ class EmailService:
             except Exception as e:
                 acs_error = type(e).__name__
 
-        # Priority 2: SMTP relay (if configured and not in TESTING mode)
+        # Priority 2: Brevo Transactional Email HTTPS API (Port 443 — Cloudflare Containers compatible)
+        brevo_error: Optional[str] = None
+        if (not is_testing) and self.is_brevo_configured():
+            try:
+                self._send_via_brevo_https(
+                    to_email=to_email,
+                    to_name=user_name,
+                    subject=subject,
+                    text_content=text_content,
+                    html_content=html_content,
+                    sender_name='InfraVision Security',
+                    timeout=10,
+                )
+                res_brevo: Dict[str, Any] = {
+                    'delivered': True,
+                    'method': 'brevo_https',
+                    'email': to_email,
+                    'expires_at': expiry_utc.isoformat(),
+                    'expires_in_seconds': expiry_seconds,
+                    'error': None
+                }
+                if self.should_expose_fallback_otp(to_email, res_brevo):
+                    res_brevo['demo_code'] = otp_code
+                return res_brevo
+            except Exception as e:
+                brevo_error = type(e).__name__
+
+        # Priority 3: SMTP relay (if configured and not in TESTING mode)
         smtp_ready = (not is_testing) and bool(smtp_host and smtp_user and smtp_password)
         if smtp_ready:
             try:
@@ -365,14 +454,14 @@ class EmailService:
                     res_fail['demo_code'] = otp_code
                 return res_fail
 
-        if acs_error:
+        if acs_error or brevo_error:
             res_acs_fail: Dict[str, Any] = {
                 'delivered': False,
-                'method': 'acs_failed_fallback',
+                'method': 'brevo_failed_fallback' if brevo_error else 'acs_failed_fallback',
                 'email': to_email,
                 'expires_at': expiry_utc.isoformat(),
                 'expires_in_seconds': expiry_seconds,
-                'error': acs_error
+                'error': brevo_error or acs_error
             }
             if self.should_expose_fallback_otp(to_email, res_acs_fail):
                 res_acs_fail['demo_code'] = otp_code
@@ -474,6 +563,21 @@ class EmailService:
                 return {'delivered': str(status).lower() != 'failed', 'method': 'azure_communication_services'}
             except Exception as e:
                 return {'delivered': False, 'method': 'acs_failed', 'error': type(e).__name__}
+
+        if self.is_brevo_configured():
+            try:
+                self._send_via_brevo_https(
+                    to_email=to_email,
+                    to_name=invitee_name,
+                    subject=subject,
+                    text_content=text_content,
+                    html_content=html_content,
+                    sender_name='InfraVision Inspections',
+                    timeout=10,
+                )
+                return {'delivered': True, 'method': 'brevo_https'}
+            except Exception as e:
+                return {'delivered': False, 'method': 'brevo_failed', 'error': type(e).__name__}
 
         if self.is_smtp_configured():
             try:

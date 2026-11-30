@@ -218,6 +218,8 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           CORS_ORIGINS: ${{ vars.CF_CORS_ORIGINS || secrets.CF_CORS_ORIGINS }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SENDER_EMAIL: ${{ vars.BREVO_SENDER_EMAIL || secrets.BREVO_SENDER_EMAIL }}
         run: |
           set -euo pipefail
           SECRETS_FILE="$(mktemp)"
@@ -239,6 +241,8 @@ jobs:
               "GOOGLE_CLIENT_ID",
               "GOOGLE_CLIENT_SECRET",
               "CORS_ORIGINS",
+              "BREVO_API_KEY",
+              "BREVO_SENDER_EMAIL",
           ]
           payload = {k: os.environ[k].strip() for k in keys if os.environ.get(k, "").strip()}
           print(json.dumps(payload))
