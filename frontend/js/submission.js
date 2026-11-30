@@ -197,73 +197,122 @@ const Submission = {
         }
 
         if (resetBtn) {
-            resetBtn.addEventListener('click', () => {
-                this.clearFiles();
-                this.selectedCoordinates = null;
-                this.tempCoordinates = null;
-                this.observationLocations = {};
-                this.activeLocationTarget = null;
-                this.resultPhotos = [];
-                this.currentCitizenResultIdx = 0;
-
-                const taggedBtn = document.getElementById('btnAutoGps');
-                if (taggedBtn) taggedBtn.classList.remove('tagged');
-                const taggedText = document.getElementById('btnAutoGpsText');
-                if (taggedText) taggedText.innerHTML = "<i class='bx bx-map-pin'></i> Tag Location";
-                const summaryInput = document.getElementById('pickerLocationSummary');
-                if (summaryInput) {
-                    summaryInput.value = '';
-                    delete summaryInput.dataset.autofilled;
-                }
-
-                document.getElementById('defectLocation').value = '';
-                document.getElementById('defectNotes').value = '';
-                document.getElementById('resDefectClass').textContent = '—';
-                document.getElementById('resConfidence').textContent = '—';
-                document.getElementById('resSeverity').textContent = '—';
-                document.getElementById('resSeverity').className = 'severity-pill';
-                document.getElementById('resAreaRatio').textContent = '—';
-                
-                const badgeList = document.getElementById('multiDetectionsList');
-                if (badgeList) badgeList.innerHTML = '';
-
-                const placeholder = document.getElementById('canvasPlaceholder');
-                if (placeholder) placeholder.classList.remove('hidden');
-                
-                const canvas = document.getElementById('detectionCanvas');
-                if (canvas) {
-                    const ctx = canvas.getContext('2d');
-                    ctx.clearRect(0, 0, canvas.width, canvas.height);
-                }
-
-                const banner = document.getElementById('unusualDefectBanner');
-                if (banner) banner.classList.add('hidden');
-
-                const obsContainer = document.getElementById('multiDefectObservationsContainer');
-                if (obsContainer) {
-                    obsContainer.classList.add('hidden');
-                    obsContainer.innerHTML = '';
-                }
-
-                const combinedCard = document.getElementById('combinedMultiViewCard');
-                if (combinedCard) combinedCard.classList.add('hidden');
-
-                const batchCard = document.getElementById('batchCompletionCard');
-                if (batchCard) batchCard.classList.add('hidden');
-
-                const carouselNav = document.getElementById('citizenCarouselNav');
-                if (carouselNav) carouselNav.classList.add('hidden');
-
-                const galleryStrip = document.getElementById('citizenImageGalleryStrip');
-                if (galleryStrip) {
-                    galleryStrip.classList.add('hidden');
-                    galleryStrip.style.display = 'none';
-                }
-
-                document.getElementById('btnViewTrackingAfterSubmit').disabled = true;
-                window.App.showToast("Ready for new defect submission.");
-            });
+            resetBtn.addEventListener('click', () => this.resetAllState(false));
         }
+    },
+
+    resetAllState(silent = true) {
+        this.clearFiles();
+        this.selectedCoordinates = null;
+        this.tempCoordinates = null;
+        this.observationLocations = {};
+        this.activeLocationTarget = null;
+        this.locationPickerCallback = null;
+        this.resultPhotos = [];
+        this.currentCitizenResultIdx = 0;
+
+        const taggedBtn = document.getElementById('btnAutoGps');
+        if (taggedBtn) taggedBtn.classList.remove('tagged');
+        const taggedText = document.getElementById('btnAutoGpsText');
+        if (taggedText) taggedText.innerHTML = "<i class='bx bx-map-pin'></i> Tag Location";
+        const summaryInput = document.getElementById('pickerLocationSummary');
+        if (summaryInput) {
+            summaryInput.value = '';
+            delete summaryInput.dataset.autofilled;
+        }
+
+        const locEl = document.getElementById('defectLocation');
+        if (locEl) locEl.value = '';
+        const notesEl = document.getElementById('defectNotes');
+        if (notesEl) notesEl.value = '';
+        const clsEl = document.getElementById('resDefectClass');
+        if (clsEl) clsEl.textContent = '—';
+        const addRow = document.getElementById('resAdditionalClassesRow');
+        if (addRow) addRow.classList.add('hidden');
+        const addEl = document.getElementById('resAdditionalClasses');
+        if (addEl) addEl.textContent = '—';
+        const confEl = document.getElementById('resConfidence');
+        if (confEl) confEl.textContent = '—';
+        const sevEl = document.getElementById('resSeverity');
+        if (sevEl) {
+            sevEl.textContent = '—';
+            sevEl.className = 'severity-pill';
+        }
+        const areaEl = document.getElementById('resAreaRatio');
+        if (areaEl) areaEl.textContent = '—';
+
+        const badgeList = document.getElementById('multiDetectionsList');
+        if (badgeList) badgeList.innerHTML = '';
+
+        const placeholder = document.getElementById('canvasPlaceholder');
+        if (placeholder) placeholder.classList.remove('hidden');
+
+        const canvas = document.getElementById('detectionCanvas');
+        if (canvas) {
+            const ctx = canvas.getContext('2d');
+            if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        const banner = document.getElementById('unusualDefectBanner');
+        if (banner) banner.classList.add('hidden');
+
+        const obsContainer = document.getElementById('multiDefectObservationsContainer');
+        if (obsContainer) {
+            obsContainer.classList.add('hidden');
+            obsContainer.innerHTML = '';
+        }
+
+        const combinedCard = document.getElementById('combinedMultiViewCard');
+        if (combinedCard) combinedCard.classList.add('hidden');
+
+        const batchCard = document.getElementById('batchCompletionCard');
+        if (batchCard) batchCard.classList.add('hidden');
+
+        const carouselNav = document.getElementById('citizenCarouselNav');
+        if (carouselNav) carouselNav.classList.add('hidden');
+
+        const galleryStrip = document.getElementById('citizenImageGalleryStrip');
+        if (galleryStrip) {
+            galleryStrip.classList.add('hidden');
+            galleryStrip.style.display = 'none';
+        }
+
+        const trackBtn = document.getElementById('btnViewTrackingAfterSubmit');
+        if (trackBtn) trackBtn.disabled = true;
+
+        if (!silent) {
+            window.App?.showToast("Ready for new defect submission.");
+        }
+    },
+
+    openLocationPickerForCallback({ latitude = null, longitude = null, location = '', onConfirm = null } = {}) {
+        this.locationPickerCallback = typeof onConfirm === 'function' ? onConfirm : null;
+        this.activeLocationTarget = 'callback';
+        const modal = document.getElementById('locationPickerModal');
+        if (!modal) return;
+        modal.style.zIndex = '2200';
+        modal.classList.add('active');
+
+        const hasValidCoords = latitude !== null && latitude !== undefined && !Number.isNaN(Number(latitude))
+            && longitude !== null && longitude !== undefined && !Number.isNaN(Number(longitude));
+        const initialLat = hasValidCoords ? Number(latitude) : -1.286389;
+        const initialLng = hasValidCoords ? Number(longitude) : 36.817223;
+        this.tempCoordinates = { latitude: initialLat, longitude: initialLng };
+
+        const summaryInput = document.getElementById('pickerLocationSummary');
+        if (summaryInput) {
+            summaryInput.value = location || '';
+            delete summaryInput.dataset.autofilled;
+        }
+
+        setTimeout(() => {
+            if (!this.pickerMap) {
+                this.initPickerMap(initialLat, initialLng);
+            } else {
+                this.pickerMap.invalidateSize();
+                this.updatePickerPosition(initialLat, initialLng, true, false);
+            }
+        }, 120);
     },
 
     openLocationPicker(targetIdx = null) {
@@ -324,7 +373,11 @@ const Submission = {
 
     closeLocationPicker() {
         const modal = document.getElementById('locationPickerModal');
-        if (modal) modal.classList.remove('active');
+        if (modal) {
+            modal.classList.remove('active');
+            modal.style.zIndex = '';
+        }
+        this.locationPickerCallback = null;
     },
 
     initPickerMap(lat, lng) {
@@ -429,6 +482,17 @@ const Submission = {
 
         const summaryInput = document.getElementById('pickerLocationSummary');
         const summaryText = summaryInput ? summaryInput.value.trim() : '';
+
+        if (this.activeLocationTarget === 'callback' && typeof this.locationPickerCallback === 'function') {
+            const cb = this.locationPickerCallback;
+            const coords = {
+                latitude: this.tempCoordinates.latitude,
+                longitude: this.tempCoordinates.longitude,
+            };
+            this.closeLocationPicker();
+            cb(coords);
+            return;
+        }
 
         if (typeof this.activeLocationTarget === 'number') {
             const idx = this.activeLocationTarget;
@@ -1049,9 +1113,12 @@ const Submission = {
         // Photo-specific defect telemetry
         const defectName = ai.defect_class || 'None Detected';
         const sev = ai.relative_severity || ai.severity || 'Low';
+        const rvsiVal = ai.rvsi_score !== undefined && ai.rvsi_score !== null ? Number(ai.rvsi_score) : null;
         const sevEl = document.getElementById('resSeverity');
         if (sevEl) {
-            sevEl.textContent = `[ ${sev.toUpperCase()} ]`;
+            sevEl.textContent = rvsiVal !== null
+                ? `${sev.toUpperCase()} (RVSI: ${rvsiVal.toFixed(1)})`
+                : `[ ${sev.toUpperCase()} ]`;
             sevEl.className = `severity-pill ${sev.toLowerCase()}`;
         }
 
@@ -1062,6 +1129,33 @@ const Submission = {
             ? ai.detections
             : (ai.defect_class && ai.defect_class !== 'None Detected' ? [ai] : []);
         const hasDetections = detections.length > 0;
+
+        // Additional detected categories (display-only, preserving all accepted classes)
+        const rawClasses = Array.isArray(ai.detected_classes) && ai.detected_classes.length > 0
+            ? ai.detected_classes
+            : detections.map(d => d.class_name || d.defect_class).filter(Boolean);
+        const primaryLower = String(defectName || '').trim().toLowerCase();
+        const seenExtra = new Set();
+        const additionalClasses = [];
+        rawClasses.forEach(c => {
+            const label = String(c || '').trim();
+            const key = label.toLowerCase();
+            if (label && key !== 'none detected' && key !== primaryLower && !seenExtra.has(key)) {
+                seenExtra.add(key);
+                additionalClasses.push(label);
+            }
+        });
+        const addRow = document.getElementById('resAdditionalClassesRow');
+        const addEl = document.getElementById('resAdditionalClasses');
+        if (addRow && addEl) {
+            if (additionalClasses.length > 0) {
+                addEl.textContent = additionalClasses.join(', ');
+                addRow.classList.remove('hidden');
+            } else {
+                addEl.textContent = '—';
+                addRow.classList.add('hidden');
+            }
+        }
 
         const confEl = document.getElementById('resConfidence');
         if (confEl) {
@@ -1077,18 +1171,33 @@ const Submission = {
                 : '0.0% of image extent';
         }
 
-        // Render badges belonging ONLY to this specific photo
+        // Compact collapsed-by-default expandable detection details (replaces stacked red severity pills)
         const badgeList = document.getElementById('multiDetectionsList');
         if (badgeList) {
             if (hasDetections) {
-                badgeList.innerHTML = detections.map(d => {
+                const classCounts = {};
+                const rowsHtml = detections.map(d => {
                     const cls = d.class_name || d.defect_class || 'Defect';
+                    classCounts[cls] = (classCounts[cls] || 0) + 1;
+                    const idxLabel = `${cls} #${classCounts[cls]}`;
                     const confVal = d.confidence !== undefined ? d.confidence : (d.confidence_score || 0);
                     const conf = Math.round(confVal * 100);
-                    const dSev = d.severity || d.relative_severity || 'Low';
-                    const slug = cls.toLowerCase().includes('crack') ? 'crack' : (cls.toLowerCase().includes('pothole') ? 'pothole' : 'surface');
-                    return `<span class="defect-badge-pill ${slug}">${cls} • ${conf}% Conf • [${dSev} Severity]</span>`;
+                    return `
+                        <div class="detection-detail-row">
+                            <span class="detection-detail-name">${idxLabel}</span>
+                            <span class="detection-detail-conf">${conf}% confidence</span>
+                        </div>
+                    `;
                 }).join('');
+                badgeList.innerHTML = `
+                    <details class="detection-details-accordion">
+                        <summary class="detection-details-summary">
+                            <span><i class='bx bx-list-ul'></i> View Detection Details (${detections.length} accepted)</span>
+                            <i class='bx bx-chevron-down detection-details-chevron'></i>
+                        </summary>
+                        <div class="detection-details-list">${rowsHtml}</div>
+                    </details>
+                `;
             } else {
                 badgeList.innerHTML = `<span class="badge-tag" style="background:#f1f5f9; color:#64748b;">No defect detections above threshold in this photo</span>`;
             }

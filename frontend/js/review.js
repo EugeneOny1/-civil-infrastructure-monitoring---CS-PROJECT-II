@@ -1103,6 +1103,37 @@ const Review = {
             }
         }
 
+        // Compact collapsed-by-default expandable detection details (consistent with Citizen view)
+        const revDetContainer = document.getElementById('reviewDetectionDetailsContainer');
+        if (revDetContainer) {
+            if (hasDetections) {
+                const classCounts = {};
+                const rowsHtml = detections.map(d => {
+                    const cls = d.class_name || d.defect_class || 'Defect';
+                    classCounts[cls] = (classCounts[cls] || 0) + 1;
+                    const confVal = d.confidence !== undefined ? d.confidence : (d.confidence_score || 0);
+                    const conf = Math.round(confVal * 100);
+                    return `
+                        <div class="detection-detail-row">
+                            <span class="detection-detail-name">${cls} #${classCounts[cls]}</span>
+                            <span class="detection-detail-conf">${conf}% confidence</span>
+                        </div>
+                    `;
+                }).join('');
+                revDetContainer.innerHTML = `
+                    <details class="detection-details-accordion">
+                        <summary class="detection-details-summary">
+                            <span><i class='bx bx-list-ul'></i> View Detection Details (${detections.length} accepted)</span>
+                            <i class='bx bx-chevron-down detection-details-chevron'></i>
+                        </summary>
+                        <div class="detection-details-list">${rowsHtml}</div>
+                    </details>
+                `;
+            } else {
+                revDetContainer.innerHTML = '';
+            }
+        }
+
         if (calcSevEl) calcSevEl.textContent = `RELATIVE VISUAL SEVERITY: ${severity}${rvsiScore != null ? ` (RVSI: ${rvsiScore})` : ''}`;
 
         const confEl = document.getElementById('telemConfidence');

@@ -4,10 +4,55 @@
  */
 const App = {
     currentUser: null,
+    activeSessionUserId: null,
+    sessionEpoch: 0,
     pending2FA: null,
     resendCooldownTimer: null,
     otpCountdownTimer: null,
     authConfig: null,
+
+    resetUserScopedUIState() {
+        this.sessionEpoch = (this.sessionEpoch || 0) + 1;
+        this.citizenReports = [];
+        this.selectedTrackingReportId = null;
+        this.adminCorrectionItems = [];
+        this.activeAdminCorrection = null;
+        this.activeCitizenCorrectionReport = null;
+
+        if (window.Submission && typeof window.Submission.resetAllState === 'function') {
+            window.Submission.resetAllState(true);
+        }
+        if (typeof this.closeCitizenCorrectionModal === 'function') {
+            this.closeCitizenCorrectionModal();
+        }
+        if (typeof this.closeAdminCorrectionModal === 'function') {
+            this.closeAdminCorrectionModal();
+        }
+        if (typeof this.closeTrackingDetail === 'function') {
+            this.closeTrackingDetail();
+        }
+
+        const trackBody = document.getElementById('trackingTableBody');
+        if (trackBody) trackBody.innerHTML = '';
+        const trackGrid = document.getElementById('trackingGalleryGrid');
+        if (trackGrid) trackGrid.innerHTML = '';
+        const notifList = document.getElementById('notificationItemsList');
+        if (notifList) notifList.innerHTML = '';
+        const notifBadge = document.getElementById('notificationBadge');
+        if (notifBadge) {
+            notifBadge.textContent = '0';
+            notifBadge.classList.add('hidden');
+        }
+        document.getElementById('notificationDropdown')?.classList.add('hidden');
+    },
+
+    syncSessionIdentity(user) {
+        const nextUid = user ? String(user.user_id || user._id || user.email || '') : null;
+        if (this.activeSessionUserId && this.activeSessionUserId !== nextUid) {
+            this.resetUserScopedUIState();
+        }
+        this.activeSessionUserId = nextUid;
+    },
 
     init() {
         this.bindNavigation();
@@ -31,10 +76,25 @@ const App = {
         this.restoreSession();
         this.loadAuthConfig();
         this.checkBackendStatus();
+
+        // Cross-tab account identity isolation guard
+        window.addEventListener('storage', (e) => {
+            if (e.key === 'token' || e.key === 'user' || e.key === 'infravision_session_epoch') {
+                const latestUser = window.Api?.getUser() || null;
+                const latestId = latestUser ? String(latestUser.user_id || latestUser._id || latestUser.email || '') : null;
+                if (latestId !== this.activeSessionUserId) {
+                    this.resetUserScopedUIState();
+                    this.currentUser = latestUser;
+                    this.activeSessionUserId = latestId;
+                    this.updateSessionUI();
+                }
+            }
+        });
     },
 
     restoreSession() {
         this.currentUser = window.Api.getUser();
+        this.syncSessionIdentity(this.currentUser);
         this.updateSessionUI();
 
         const urlParams = new URLSearchParams(window.location.search);
@@ -289,6 +349,9 @@ const App = {
                 this.clearPasswordFields();
                 this.currentUser = null;
                 this.pending2FA = null;
+                this.activeSessionUserId = null;
+                this.resetUserScopedUIState();
+                try { localStorage.setItem('infravision_session_epoch', String(Date.now())); } catch (_) {}
                 this.updateSessionUI();
                 this.showToast('Logged out successfully.');
                 this.navigateTo('view-landing');
@@ -737,6 +800,8 @@ const App = {
 
     routeUserAfterAuth(user) {
         if (!user) return;
+        this.syncSessionIdentity(user);
+        try { localStorage.setItem('infravision_session_epoch', String(Date.now())); } catch (_) {}
         const pendingView = sessionStorage.getItem('pendingPostAuthView');
         const pendingReportId = sessionStorage.getItem('pendingPostAuthReportId');
         if (pendingView === 'view-profile') {
@@ -1068,8 +1133,10 @@ const App = {
             return;
         }
 
+        const reqEpoch = this.sessionEpoch;
         try {
             const data = await window.Api.getMyReports();
+            if (reqEpoch !== this.sessionEpoch) return;
             const reports = data.reports || [];
             this.citizenReports = reports;
 
@@ -1402,8 +1469,10 @@ const App = {
     // Citizen Report Feedback Notifications (Section 11)
     async loadNotifications() {
         if (!this.currentUser) return;
+        const reqEpoch = this.sessionEpoch;
         try {
             const data = await window.Api.getNotifications();
+            if (reqEpoch !== this.sessionEpoch) return;
             const notifications = data.notifications || [];
             const unreadCount = data.unread_count || 0;
 
@@ -2655,6 +2724,32 @@ const App = {
             citForm.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 await this.submitCitizenCorrectionForm();
+            });
+        }
+
+        // Reuse existing Tag Location picker inside Citizen correction modal
+        const btnCitTagLoc = document.getElementById('btnCitCorrTagLocation');
+        if (btnCitTagLoc) {
+            btnCitTagLoc.addEventListener('click', () => {
+                const latRaw = document.getElementById('citCorrLat')?.value.trim();
+                const lngRaw = document.getElementById('citCorrLng')?.value.trim();
+                const locRaw = document.getElementById('citCorrLocation')?.value.trim() || '';
+                if (!window.Submission || typeof window.Submission.openLocationPickerForCallback !== 'function') {
+                    this.showToast('Map location picker is currently unavailable.', true);
+                    return;
+                }
+                window.Submission.openLocationPickerForCallback({
+                    latitude: latRaw ? Number(latRaw) : null,
+                    longitude: lngRaw ? Number(lngRaw) : null,
+                    location: locRaw,
+                    onConfirm: ({ latitude, longitude }) => {
+                        const latEl = document.getElementById('citCorrLat');
+                        const lngEl = document.getElementById('citCorrLng');
+                        if (latEl) latEl.value = Number(latitude).toFixed(6);
+                        if (lngEl) lngEl.value = Number(longitude).toFixed(6);
+                        this.showToast(`Proposed coordinates updated (${Number(latitude).toFixed(5)}°, ${Number(longitude).toFixed(5)}°). Road description left unchanged.`);
+                    }
+                });
             });
         }
 

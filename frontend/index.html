@@ -904,15 +904,20 @@
                     <!-- Assessment Results Grid -->
                     <div class="assessment-spec-grid" id="assessmentMetrics">
                         <div class="spec-row">
-                            <span class="spec-label">Detected Defect:</span>
+                            <span class="spec-label">Primary Predicted Category:</span>
                             <span class="spec-value highlight-defect" id="resDefectClass">—</span>
+                        </div>
+                        <div class="spec-row hidden" id="resAdditionalClassesRow">
+                            <span class="spec-label">Additional Detected Categories:</span>
+                            <span class="spec-value" id="resAdditionalClasses"
+                                style="font-weight: 600; color: #0369a1;">—</span>
                         </div>
                         <div class="spec-row">
                             <span class="spec-label">AI Confidence:</span>
                             <span class="spec-value" id="resConfidence">—</span>
                         </div>
                         <div class="spec-row">
-                            <span class="spec-label">Relative Visual Severity:</span>
+                            <span class="spec-label">Overall Relative Visual Severity:</span>
                             <span class="severity-pill" id="resSeverity">—</span>
                         </div>
                         <div class="spec-row">
@@ -2047,8 +2052,10 @@
                             </div>
                             <div class="spec-row hidden" id="reviewAdditionalClassesRow">
                                 <span class="spec-label">ADDITIONAL DETECTED CATEGORIES:</span>
-                                <span class="spec-value" id="reviewAdditionalClasses" style="font-weight: 600; color: #0369a1;">—</span>
+                                <span class="spec-value" id="reviewAdditionalClasses"
+                                    style="font-weight: 600; color: #0369a1;">—</span>
                             </div>
+                            <div id="reviewDetectionDetailsContainer" class="detection-details-slot"></div>
 
                             <div class="action-matrix-card">
                                 <span class="matrix-tag">RELATIVE VISUAL SEVERITY</span>
@@ -2821,13 +2828,15 @@
             </div>
 
             <!-- Compact Report Correction Requests Queue (Inline on Admin Dashboard) -->
-            <div class="glass-card table-card correction-queue-card" id="adminCorrectionsQueueCard" style="margin-top: 1.5rem;">
+            <div class="glass-card table-card correction-queue-card" id="adminCorrectionsQueueCard"
+                style="margin-top: 1.5rem;">
                 <div class="card-header-bar correction-queue-header">
                     <div>
                         <span class="step-tag">REPORT CORRECTION REQUESTS</span>
                         <span class="mode-tag">Citizen Metadata Governance</span>
                     </div>
-                    <div class="correction-filter-pills" id="adminCorrectionFilterGroup" role="tablist" aria-label="Filter correction requests">
+                    <div class="correction-filter-pills" id="adminCorrectionFilterGroup" role="tablist"
+                        aria-label="Filter correction requests">
                         <button type="button" class="btn-micro active" data-corr-status="Pending">Pending</button>
                         <button type="button" class="btn-micro" data-corr-status="Approved">Approved</button>
                         <button type="button" class="btn-micro" data-corr-status="Rejected">Rejected</button>
@@ -2848,7 +2857,8 @@
                         </thead>
                         <tbody id="adminCorrectionsTableBody">
                             <tr>
-                                <td colspan="6" style="text-align:center; color:#86868b; padding:1.25rem;">No correction requests found.</td>
+                                <td colspan="6" style="text-align:center; color:#86868b; padding:1.25rem;">No correction
+                                    requests found.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -3026,487 +3036,502 @@
         </section>
     </main>
 
-        <!-- Compact Report Location Picker Modal (Section 2) -->
-        <div class="modal-backdrop" id="locationPickerModal" role="dialog" aria-modal="true"
-            aria-labelledby="pickerModalTitle">
-            <div class="modal-dialog">
-                <div class="modal-header">
-                    <h3 class="modal-title" id="pickerModalTitle">
-                        <i class='bx bx-map-pin'></i> Pinpoint Defect Location
-                    </h3>
-                    <button type="button" class="modal-close-btn" id="btnCloseLocationPicker"
-                        aria-label="Close modal"><i class='bx bx-x'></i></button>
+    <!-- Compact Report Location Picker Modal (Section 2) -->
+    <div class="modal-backdrop" id="locationPickerModal" role="dialog" aria-modal="true"
+        aria-labelledby="pickerModalTitle">
+        <div class="modal-dialog">
+            <div class="modal-header">
+                <h3 class="modal-title" id="pickerModalTitle">
+                    <i class='bx bx-map-pin'></i> Pinpoint Defect Location
+                </h3>
+                <button type="button" class="modal-close-btn" id="btnCloseLocationPicker" aria-label="Close modal"><i
+                        class='bx bx-x'></i></button>
+            </div>
+            <div class="modal-body">
+                <div class="picker-toolbar">
+                    <button type="button" class="btn-micro btn-accent" id="btnPickerCurrentLocation">
+                        <i class='bx bx-current-location'></i> Use My Current Location
+                    </button>
+                    <div class="picker-coords-badge" id="pickerCoordsDisplay">
+                        Lat: -1.28639, Lng: 36.81722
+                    </div>
                 </div>
-                <div class="modal-body">
-                    <div class="picker-toolbar">
-                        <button type="button" class="btn-micro btn-accent" id="btnPickerCurrentLocation">
-                            <i class='bx bx-current-location'></i> Use My Current Location
-                        </button>
-                        <div class="picker-coords-badge" id="pickerCoordsDisplay">
-                            Lat: -1.28639, Lng: 36.81722
+
+                <div class="picker-map-container" id="pickerMapContainer"></div>
+
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="pickerLocationSummary" class="field-label" style="font-size: 0.75rem;">LOCATION
+                        SUMMARY / LANDMARK</label>
+                    <input type="text" id="pickerLocationSummary" class="field-input"
+                        placeholder="e.g. Uhuru Highway near Nyayo Stadium (or click map to refine)">
+                </div>
+                <p class="picker-help-text">
+                    Click anywhere on the map or drag the pin to set the exact defect coordinates. Nairobi center is
+                    loaded as fallback.
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" id="btnCancelLocationPicker">Cancel</button>
+                <button type="button" class="btn-primary" id="btnConfirmLocationPicker">Confirm Location</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Engineer Application Rejection Modal (Sections I, J, K, L) -->
+    <div class="modal-backdrop" id="engineerRejectionModal" role="dialog" aria-modal="true"
+        aria-labelledby="rejectionModalTitle">
+        <div class="modal-dialog" style="max-width: 480px;">
+            <div class="modal-header">
+                <h3 class="modal-title" id="rejectionModalTitle" style="color: #dc2626;">
+                    <i class='bx bx-user-x'></i> Reject Engineer Verification
+                </h3>
+                <button type="button" class="modal-close-btn" id="btnCloseRejectionModal" aria-label="Close modal"><i
+                        class='bx bx-x'></i></button>
+            </div>
+            <div class="modal-body">
+                <p style="font-size: 0.85rem; color: #475569; margin-bottom: 1rem;">
+                    You are declining professional engineer accreditation for <strong
+                        id="rejectionTargetName">Engineer</strong> (<span id="rejectionTargetEmail">email</span>).
+                    The applicant will receive an operational notification explaining the decision.
+                </p>
+                <div class="form-group">
+                    <label for="rejectionReasonSelect" class="field-label">REJECTION REASON *</label>
+                    <select id="rejectionReasonSelect" class="field-input">
+                        <option value="Unable to verify EBK registration" selected>Unable to verify EBK registration
+                        </option>
+                        <option value="EBK number appears incorrect">EBK number appears incorrect</option>
+                        <option value="Professional details do not match submitted registration">Professional
+                            details do not match submitted registration</option>
+                        <option value="Professional information is incomplete">Professional information is
+                            incomplete</option>
+                        <option value="Duplicate/conflicting Engineer registration">Duplicate/conflicting Engineer
+                            registration</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="rejectionNotesText" class="field-label">SUPPLEMENTARY NOTE / REASON DETAILS</label>
+                    <textarea id="rejectionNotesText" class="field-textarea" rows="3"
+                        placeholder="Optional brief guidance for the applicant (or required if 'Other' is selected)..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" id="btnCancelRejection">Cancel</button>
+                <button type="button" class="btn-danger" id="btnConfirmRejection"
+                    style="background: #dc2626; color: #ffffff; border: none; padding: 0.6rem 1.25rem; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer;">Confirm
+                    Rejection</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Engineer Safety Advisory Modal (Section S) -->
+    <div class="modal-backdrop" id="safetyAdvisoryModal" role="dialog" aria-modal="true"
+        aria-labelledby="safetyAdvisoryTitle">
+        <div class="modal-dialog" style="max-width: 480px;">
+            <div class="modal-header">
+                <h3 class="modal-title" id="safetyAdvisoryTitle" style="color: #d97706;">
+                    <i class='bx bx-error-circle'></i> Issue Operational Safety Advisory
+                </h3>
+                <button type="button" class="modal-close-btn" id="btnCloseSafetyAdvisory" aria-label="Close modal"><i
+                        class='bx bx-x'></i></button>
+            </div>
+            <div class="modal-body">
+                <p style="font-size: 0.85rem; color: #475569; margin-bottom: 1rem;">
+                    Publish a report-linked safety advisory for <strong id="advisoryLocationName">Infrastructure
+                        Location</strong>. This advisory will be dispatched as an operational alert to citizens and
+                    engineers monitoring this corridor.
+                </p>
+                <div class="form-group">
+                    <label for="advisoryCategorySelect" class="field-label">ADVISORY CATEGORY *</label>
+                    <select id="advisoryCategorySelect" class="field-input">
+                        <option value="Exercise caution" selected>Exercise caution</option>
+                        <option value="Avoid this area">Avoid this area</option>
+                        <option value="Dangerous road defect">Dangerous road defect</option>
+                        <option value="Reduce speed / drive with caution">Reduce speed / drive with caution</option>
+                        <option value="Inspection underway">Inspection underway</option>
+                        <option value="Temporary access concern">Temporary access concern</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="advisoryNoteText" class="field-label">PROFESSIONAL NOTE / GUIDANCE</label>
+                    <textarea id="advisoryNoteText" class="field-textarea" rows="3"
+                        placeholder="e.g. Severe pavement depression on westbound lane. Drive with caution pending site repairs."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" id="btnCancelSafetyAdvisory">Cancel</button>
+                <button type="button" class="btn-primary" id="btnConfirmSafetyAdvisory"
+                    style="background: #d97706; border-color: #d97706;">Publish Advisory</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Transfer Lead Engineer Modal -->
+    <div class="modal-backdrop" id="transferLeadModal" role="dialog" aria-modal="true"
+        aria-labelledby="transferLeadTitle">
+        <div class="modal-dialog" style="max-width: 480px;">
+            <div class="modal-header">
+                <h3 class="modal-title" id="transferLeadTitle"
+                    style="color: #0284c7; display: flex; align-items: center; gap: 6px;">
+                    <i class='bx bx-transfer'></i> Transfer Lead Engineer
+                </h3>
+                <button type="button" class="modal-close-btn" id="btnCloseTransferLead" aria-label="Close modal"><i
+                        class='bx bx-x'></i></button>
+            </div>
+            <div class="modal-body">
+                <p style="font-size: 0.85rem; color: #475569; margin-bottom: 1rem; line-height: 1.45;">
+                    Formally reassign Lead Engineer accountability for <strong id="transferLeadReportRef">Case</strong>
+                    to another accredited civil engineer.
+                </p>
+                <div class="form-group">
+                    <label for="transferLeadSelect" class="field-label">SELECT NEW LEAD ENGINEER *</label>
+                    <select id="transferLeadSelect" class="field-input">
+                        <option value="">Loading accredited engineers...</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="transferLeadReason" class="field-label">MANDATORY TRANSFER REASON *</label>
+                    <textarea id="transferLeadReason" class="field-textarea" rows="3"
+                        placeholder="State professional reason for reassignment (e.g. Geotechnical specialist required, regional jurisdiction handover, leave handover)..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" id="btnCancelTransferLead">Cancel</button>
+                <button type="button" class="btn-primary" id="btnConfirmTransferLead"
+                    style="background: #0284c7; border-color: #0284c7;">
+                    Confirm Transfer
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mark Objective N/A Modal -->
+    <div class="modal-backdrop" id="markObjectiveNaModal" role="dialog" aria-modal="true"
+        aria-labelledby="markObjectiveNaTitle">
+        <div class="modal-dialog" style="max-width: 440px;">
+            <div class="modal-header">
+                <h3 class="modal-title" id="markObjectiveNaTitle"
+                    style="color: #64748b; display: flex; align-items: center; gap: 6px;">
+                    <i class='bx bx-minus-circle'></i> Mark Objective as N/A
+                </h3>
+                <button type="button" class="modal-close-btn" id="btnCloseMarkNa" aria-label="Close modal"><i
+                        class='bx bx-x'></i></button>
+            </div>
+            <div class="modal-body">
+                <p style="font-size: 0.84rem; color: #475569; margin-bottom: 0.85rem;">
+                    Objective: <strong id="markNaObjectiveLabel" style="color: #0f172a;"></strong>
+                </p>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="markNaReasonInput" class="field-label">JUSTIFICATION / RATIONALE *</label>
+                    <textarea id="markNaReasonInput" class="field-textarea" rows="3"
+                        placeholder="Provide professional justification why this objective does not apply (e.g. Surface dry, no subterranean drainage system present)..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" id="btnCancelMarkNa">Cancel</button>
+                <button type="button" class="btn-primary" id="btnConfirmMarkNa"
+                    style="background: #475569; border-color: #475569;">
+                    Mark N/A
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin Operational Notice Modal (Section T) -->
+    <div class="modal-backdrop" id="adminNoticeModal" role="dialog" aria-modal="true"
+        aria-labelledby="adminNoticeTitle">
+        <div class="modal-dialog" style="max-width: 500px;">
+            <div class="modal-header">
+                <h3 class="modal-title" id="adminNoticeTitle">
+                    <i class='bx bx-broadcast'></i> Send Administrative Notice
+                </h3>
+                <button type="button" class="modal-close-btn" id="btnCloseAdminNotice" aria-label="Close modal"><i
+                        class='bx bx-x'></i></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-row">
+                    <div class="form-group flex-1">
+                        <label for="adminNoticeMode" class="field-label">NOTICE TYPE</label>
+                        <select id="adminNoticeMode" class="field-input">
+                            <option value="targeted" selected>Targeted User Notice</option>
+                            <option value="broadcast">System Announcement (Broadcast)</option>
+                        </select>
+                    </div>
+                    <div class="form-group flex-1" id="adminNoticeTargetGroup">
+                        <label for="adminNoticeTargetUser" class="field-label">RECIPIENT USER</label>
+                        <select id="adminNoticeTargetUser" class="field-input">
+                            <option value="">Select recipient...</option>
+                        </select>
+                    </div>
+                    <div class="form-group flex-1 hidden" id="adminNoticeAudienceGroup">
+                        <label for="adminNoticeAudience" class="field-label">TARGET AUDIENCE</label>
+                        <select id="adminNoticeAudience" class="field-input">
+                            <option value="all" selected>All users</option>
+                            <option value="citizen">Citizens</option>
+                            <option value="engineer">Engineers</option>
+                            <option value="admin">Admins</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="adminNoticeCategory" class="field-label">CATEGORY / TEMPLATE</label>
+                    <select id="adminNoticeCategory" class="field-input">
+                        <option value="Credential correction request" selected>Credential correction request
+                        </option>
+                        <option value="Verification information">Verification information</option>
+                        <option value="Account / security notice">Account / security notice</option>
+                        <option value="Administrative account message">Administrative account message</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="adminNoticeTitleInput" class="field-label">NOTICE TITLE *</label>
+                    <input type="text" id="adminNoticeTitleInput" class="field-input"
+                        placeholder="e.g. Professional Registration Clarification Required">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="adminNoticeMessage" class="field-label">MESSAGE CONTENT *</label>
+                    <textarea id="adminNoticeMessage" class="field-textarea" rows="3"
+                        placeholder="Enter concise operational notification message..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" id="btnCancelAdminNotice">Cancel</button>
+                <button type="button" class="btn-primary" id="btnConfirmAdminNotice">Dispatch Notice</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Citizen Request Report Correction Modal -->
+    <div class="modal-backdrop correction-modal-backdrop" id="citizenCorrectionModal" role="dialog" aria-modal="true"
+        aria-labelledby="citizenCorrectionModalTitle">
+        <div class="modal-dialog correction-modal-dialog correction-citizen-dialog">
+            <div class="modal-header">
+                <h3 class="modal-title" id="citizenCorrectionModalTitle">
+                    <i class='bx bx-edit-alt'></i> Request Report Correction
+                </h3>
+                <button type="button" class="modal-close-btn" id="btnCloseCitizenCorrection" aria-label="Close modal"><i
+                        class='bx bx-x'></i></button>
+            </div>
+            <form id="formCitizenCorrection" class="correction-modal-form" novalidate>
+                <div class="modal-body correction-modal-body">
+                    <div class="correction-protection-banner">
+                        <i class='bx bx-shield-quarter'></i>
+                        <div>
+                            <strong>Evidence Integrity Protected:</strong> You may request corrections to your
+                            location details, coordinates, or observation description for
+                            <code id="citCorrReportRef">#REP</code>. Original photographs, AI detections, RVSI
+                            scores, and engineering findings cannot be altered.
                         </div>
                     </div>
 
-                    <div class="picker-map-container" id="pickerMapContainer"></div>
+                    <div id="citCorrErrorBanner" class="correction-error-banner hidden" role="alert"></div>
 
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label for="pickerLocationSummary" class="field-label" style="font-size: 0.75rem;">LOCATION
-                            SUMMARY / LANDMARK</label>
-                        <input type="text" id="pickerLocationSummary" class="field-input"
-                            placeholder="e.g. Uhuru Highway near Nyayo Stadium (or click map to refine)">
-                    </div>
-                    <p class="picker-help-text">
-                        Click anywhere on the map or drag the pin to set the exact defect coordinates. Nairobi center is
-                        loaded as fallback.
-                    </p>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn-secondary" id="btnCancelLocationPicker">Cancel</button>
-                    <button type="button" class="btn-primary" id="btnConfirmLocationPicker">Confirm Location</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Engineer Application Rejection Modal (Sections I, J, K, L) -->
-        <div class="modal-backdrop" id="engineerRejectionModal" role="dialog" aria-modal="true"
-            aria-labelledby="rejectionModalTitle">
-            <div class="modal-dialog" style="max-width: 480px;">
-                <div class="modal-header">
-                    <h3 class="modal-title" id="rejectionModalTitle" style="color: #dc2626;">
-                        <i class='bx bx-user-x'></i> Reject Engineer Verification
-                    </h3>
-                    <button type="button" class="modal-close-btn" id="btnCloseRejectionModal"
-                        aria-label="Close modal"><i class='bx bx-x'></i></button>
-                </div>
-                <div class="modal-body">
-                    <p style="font-size: 0.85rem; color: #475569; margin-bottom: 1rem;">
-                        You are declining professional engineer accreditation for <strong
-                            id="rejectionTargetName">Engineer</strong> (<span id="rejectionTargetEmail">email</span>).
-                        The applicant will receive an operational notification explaining the decision.
-                    </p>
                     <div class="form-group">
-                        <label for="rejectionReasonSelect" class="field-label">REJECTION REASON *</label>
-                        <select id="rejectionReasonSelect" class="field-input">
-                            <option value="Unable to verify EBK registration" selected>Unable to verify EBK registration
-                            </option>
-                            <option value="EBK number appears incorrect">EBK number appears incorrect</option>
-                            <option value="Professional details do not match submitted registration">Professional
-                                details do not match submitted registration</option>
-                            <option value="Professional information is incomplete">Professional information is
-                                incomplete</option>
-                            <option value="Duplicate/conflicting Engineer registration">Duplicate/conflicting Engineer
-                                registration</option>
-                            <option value="Other">Other</option>
-                        </select>
+                        <label for="citCorrLocation" class="field-label">ROAD NAME / LOCATION DESCRIPTION *</label>
+                        <input type="text" id="citCorrLocation" class="field-input" maxlength="200"
+                            placeholder="e.g. Ngong Road near Junction Mall">
                     </div>
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label for="rejectionNotesText" class="field-label">SUPPLEMENTARY NOTE / REASON DETAILS</label>
-                        <textarea id="rejectionNotesText" class="field-textarea" rows="3"
-                            placeholder="Optional brief guidance for the applicant (or required if 'Other' is selected)..."></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn-secondary" id="btnCancelRejection">Cancel</button>
-                    <button type="button" class="btn-danger" id="btnConfirmRejection"
-                        style="background: #dc2626; color: #ffffff; border: none; padding: 0.6rem 1.25rem; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer;">Confirm
-                        Rejection</button>
-                </div>
-            </div>
-        </div>
 
-        <!-- Engineer Safety Advisory Modal (Section S) -->
-        <div class="modal-backdrop" id="safetyAdvisoryModal" role="dialog" aria-modal="true"
-            aria-labelledby="safetyAdvisoryTitle">
-            <div class="modal-dialog" style="max-width: 480px;">
-                <div class="modal-header">
-                    <h3 class="modal-title" id="safetyAdvisoryTitle" style="color: #d97706;">
-                        <i class='bx bx-error-circle'></i> Issue Operational Safety Advisory
-                    </h3>
-                    <button type="button" class="modal-close-btn" id="btnCloseSafetyAdvisory"
-                        aria-label="Close modal"><i class='bx bx-x'></i></button>
-                </div>
-                <div class="modal-body">
-                    <p style="font-size: 0.85rem; color: #475569; margin-bottom: 1rem;">
-                        Publish a report-linked safety advisory for <strong id="advisoryLocationName">Infrastructure
-                            Location</strong>. This advisory will be dispatched as an operational alert to citizens and
-                        engineers monitoring this corridor.
-                    </p>
                     <div class="form-group">
-                        <label for="advisoryCategorySelect" class="field-label">ADVISORY CATEGORY *</label>
-                        <select id="advisoryCategorySelect" class="field-input">
-                            <option value="Exercise caution" selected>Exercise caution</option>
-                            <option value="Avoid this area">Avoid this area</option>
-                            <option value="Dangerous road defect">Dangerous road defect</option>
-                            <option value="Reduce speed / drive with caution">Reduce speed / drive with caution</option>
-                            <option value="Inspection underway">Inspection underway</option>
-                            <option value="Temporary access concern">Temporary access concern</option>
-                        </select>
+                        <label for="citCorrLandmark" class="field-label">LANDMARK / CORRIDOR REFERENCE
+                            (OPTIONAL)</label>
+                        <input type="text" id="citCorrLandmark" class="field-input" maxlength="200"
+                            placeholder="e.g. Opposite bus stage, southbound lane">
                     </div>
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label for="advisoryNoteText" class="field-label">PROFESSIONAL NOTE / GUIDANCE</label>
-                        <textarea id="advisoryNoteText" class="field-textarea" rows="3"
-                            placeholder="e.g. Severe pavement depression on westbound lane. Drive with caution pending site repairs."></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn-secondary" id="btnCancelSafetyAdvisory">Cancel</button>
-                    <button type="button" class="btn-primary" id="btnConfirmSafetyAdvisory"
-                        style="background: #d97706; border-color: #d97706;">Publish Advisory</button>
-                </div>
-            </div>
-        </div>
 
-        <!-- Transfer Lead Engineer Modal -->
-        <div class="modal-backdrop" id="transferLeadModal" role="dialog" aria-modal="true"
-            aria-labelledby="transferLeadTitle">
-            <div class="modal-dialog" style="max-width: 480px;">
-                <div class="modal-header">
-                    <h3 class="modal-title" id="transferLeadTitle"
-                        style="color: #0284c7; display: flex; align-items: center; gap: 6px;">
-                        <i class='bx bx-transfer'></i> Transfer Lead Engineer
-                    </h3>
-                    <button type="button" class="modal-close-btn" id="btnCloseTransferLead" aria-label="Close modal"><i
-                            class='bx bx-x'></i></button>
-                </div>
-                <div class="modal-body">
-                    <p style="font-size: 0.85rem; color: #475569; margin-bottom: 1rem; line-height: 1.45;">
-                        Formally reassign Lead Engineer accountability for <strong
-                            id="transferLeadReportRef">Case</strong> to another accredited civil engineer.
+                    <div class="correction-tag-row">
+                        <button type="button" class="btn-secondary btn-sm" id="btnCitCorrTagLocation">
+                            <i class='bx bx-map-pin'></i> Tag Location on Map
+                        </button>
+                        <span class="correction-tag-note">Refine map pin coordinates without altering road text</span>
+                    </div>
+
+                    <div class="correction-coords-grid">
+                        <div class="form-group">
+                            <label for="citCorrLat" class="field-label">LATITUDE</label>
+                            <input type="number" step="0.000001" id="citCorrLat" class="field-input"
+                                placeholder="-1.286389">
+                        </div>
+                        <div class="form-group">
+                            <label for="citCorrLng" class="field-label">LONGITUDE</label>
+                            <input type="number" step="0.000001" id="citCorrLng" class="field-input"
+                                placeholder="36.817223">
+                        </div>
+                    </div>
+                    <p id="citCorrGeoHint" class="field-help-text"
+                        style="margin-top: -0.35rem; margin-bottom: 0.75rem;">
+                        Leave coordinates unchanged unless the reported map pin was placed incorrectly.
                     </p>
+
                     <div class="form-group">
-                        <label for="transferLeadSelect" class="field-label">SELECT NEW LEAD ENGINEER *</label>
-                        <select id="transferLeadSelect" class="field-input">
-                            <option value="">Loading accredited engineers...</option>
-                        </select>
+                        <label for="citCorrDescription" class="field-label">ORIGINAL OBSERVATION / DESCRIPTION *</label>
+                        <textarea id="citCorrDescription" class="field-textarea" rows="3" maxlength="1000"
+                            placeholder="Describe the infrastructure defect accurately..."></textarea>
                     </div>
+
                     <div class="form-group" style="margin-bottom: 0;">
-                        <label for="transferLeadReason" class="field-label">MANDATORY TRANSFER REASON *</label>
-                        <textarea id="transferLeadReason" class="field-textarea" rows="3"
-                            placeholder="State professional reason for reassignment (e.g. Geotechnical specialist required, regional jurisdiction handover, leave handover)..."></textarea>
+                        <label for="citCorrReason" class="field-label">REASON FOR CORRECTION REQUEST *</label>
+                        <textarea id="citCorrReason" class="field-textarea" rows="2" maxlength="500"
+                            placeholder="Briefly explain why this metadata correction is needed..."></textarea>
                     </div>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn-secondary" id="btnCancelTransferLead">Cancel</button>
-                    <button type="button" class="btn-primary" id="btnConfirmTransferLead"
-                        style="background: #0284c7; border-color: #0284c7;">
-                        Confirm Transfer
+                <div class="modal-footer correction-modal-footer">
+                    <button type="button" class="btn-secondary" id="btnCancelCitizenCorrection">Cancel</button>
+                    <button type="submit" class="btn-primary" id="btnSubmitCitizenCorrection">
+                        <i class='bx bx-send'></i> Submit Correction Request
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Administrator Review Report Correction Modal -->
+    <div class="modal-backdrop correction-modal-backdrop" id="adminCorrectionReviewModal" role="dialog"
+        aria-modal="true" aria-labelledby="adminCorrectionModalTitle">
+        <div class="modal-dialog correction-modal-dialog correction-admin-dialog">
+            <div class="modal-header">
+                <div>
+                    <h3 class="modal-title" id="adminCorrectionModalTitle">
+                        <i class='bx bx-git-compare'></i> Review Report Correction
+                    </h3>
+                    <span class="correction-modal-sub" id="adminCorrModalSub">Governance Audit Review</span>
+                </div>
+                <button type="button" class="modal-close-btn" id="btnCloseAdminCorrection" aria-label="Close modal"><i
+                        class='bx bx-x'></i></button>
+            </div>
+
+            <div class="modal-body correction-modal-body" id="adminCorrModalBody">
+                <!-- 1. Report Context & Read-only Photo Preview -->
+                <div class="correction-context-grid">
+                    <div class="correction-context-meta">
+                        <div class="correction-context-row">
+                            <span>Report ID</span>
+                            <code id="admCorrDisplayId">#REP</code>
+                        </div>
+                        <div class="correction-context-row">
+                            <span>Lifecycle Status</span>
+                            <span id="admCorrLifecycleStatus" class="status-chip received">Received</span>
+                        </div>
+                        <div class="correction-context-row">
+                            <span>Infrastructure Type</span>
+                            <strong id="admCorrAssetType">—</strong>
+                        </div>
+                        <div class="correction-context-row">
+                            <span>Defect Classification</span>
+                            <strong id="admCorrDefectClass">—</strong>
+                        </div>
+                        <div class="correction-context-row">
+                            <span>Submitting Citizen</span>
+                            <strong id="admCorrCitizenName">—</strong>
+                        </div>
+                        <div class="correction-context-row">
+                            <span>Submission Date</span>
+                            <span id="admCorrSubmittedDate">—</span>
+                        </div>
+                    </div>
+                    <div class="correction-photo-box" id="admCorrPhotoBox">
+                        <img id="admCorrPhotoPreview" src="" alt="Original Report Evidence (Read-Only)">
+                        <span class="correction-photo-caption">Original Evidence (Protected)</span>
+                    </div>
+                </div>
+
+                <!-- 2. Current vs Proposed Diff Table (Only Changed Fields) -->
+                <div class="correction-section-block">
+                    <div class="correction-section-title">Requested Metadata Changes (Changed Fields Only)</div>
+                    <div class="correction-diff-table" id="admCorrDiffContainer">
+                        <!-- Populated dynamically -->
+                    </div>
+                </div>
+
+                <!-- 3. Optional Compact Read-Only Location Preview (Only when coordinates changed) -->
+                <div class="correction-section-block hidden" id="admCorrMapSection">
+                    <div class="correction-section-title"
+                        style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                        <span>Compact Geographic Comparison (Read-Only)</span>
+                        <span class="correction-map-legend">
+                            <span class="corr-dot orig"></span> Original
+                            <span class="corr-dot prop" style="margin-left:8px;"></span> Proposed
+                            <span id="admCorrDistanceBadge" class="corr-distance-badge"></span>
+                        </span>
+                    </div>
+                    <div id="adminCorrectionMiniMap" class="correction-mini-map"
+                        aria-label="Original versus proposed location preview"></div>
+                </div>
+
+                <!-- 4. Citizen Explanation & Request Details -->
+                <div class="correction-section-block">
+                    <div class="correction-section-title">Citizen Explanation & Request Audit</div>
+                    <div class="correction-reason-box">
+                        <p id="admCorrCitizenReason" style="margin:0 0 0.4rem 0; color:#0f172a; line-height:1.45;"></p>
+                        <div class="correction-meta-line">
+                            <span>Requested: <strong id="admCorrRequestedAt">—</strong></span>
+                            <span id="admCorrDecisionMeta" class="hidden"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 5. Inline Approval Confirmation Panel -->
+                <div id="admCorrApproveConfirmBox" class="correction-confirm-box hidden">
+                    <div style="font-weight:700; color:#065f46; margin-bottom:0.35rem;">
+                        <i class='bx bx-check-shield'></i> Confirm Approved Fields
+                    </div>
+                    <p style="margin:0 0 0.5rem 0; font-size:0.82rem; color:#064e3b;">
+                        Approving will update ONLY the following metadata fields while preserving original values in
+                        audit history:
+                        <strong id="admCorrConfirmFieldsList"></strong>.
+                    </p>
+                    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                        <button type="button" class="btn-primary btn-sm" id="btnFinalApproveCorrection">Confirm & Apply
+                            Correction</button>
+                        <button type="button" class="btn-secondary btn-sm" id="btnCancelApproveConfirm">Back</button>
+                    </div>
+                </div>
+
+                <!-- 6. Inline Rejection Reason Panel -->
+                <div id="admCorrRejectBox" class="correction-reject-box hidden">
+                    <label for="admCorrRejectionReasonInput" class="field-label" style="color:#991b1b;">MANDATORY
+                        REJECTION EXPLANATION *</label>
+                    <textarea id="admCorrRejectionReasonInput" class="field-textarea" rows="2" maxlength="500"
+                        placeholder="Explain clearly why this correction request cannot be approved..."></textarea>
+                    <div style="display:flex; gap:0.5rem; margin-top:0.5rem; flex-wrap:wrap;">
+                        <button type="button" class="btn-danger btn-sm" id="btnFinalRejectCorrection">Confirm
+                            Rejection</button>
+                        <button type="button" class="btn-secondary btn-sm" id="btnCancelRejectBox">Back</button>
+                    </div>
+                </div>
+
+                <div id="admCorrModalError" class="correction-error-banner hidden" role="alert"></div>
+            </div>
+
+            <div class="modal-footer correction-modal-footer" id="admCorrFooterControls">
+                <button type="button" class="btn-secondary" id="btnCancelAdminCorrection">Cancel</button>
+                <div class="correction-decision-buttons" id="admCorrActionGroup">
+                    <button type="button" class="btn-danger" id="btnOpenRejectCorrection">
+                        <i class='bx bx-x-circle'></i> Reject Correction
+                    </button>
+                    <button type="button" class="btn-primary" id="btnOpenApproveCorrection">
+                        <i class='bx bx-check-circle'></i> Approve Correction
                     </button>
                 </div>
             </div>
         </div>
+    </div>
 
-        <!-- Mark Objective N/A Modal -->
-        <div class="modal-backdrop" id="markObjectiveNaModal" role="dialog" aria-modal="true"
-            aria-labelledby="markObjectiveNaTitle">
-            <div class="modal-dialog" style="max-width: 440px;">
-                <div class="modal-header">
-                    <h3 class="modal-title" id="markObjectiveNaTitle"
-                        style="color: #64748b; display: flex; align-items: center; gap: 6px;">
-                        <i class='bx bx-minus-circle'></i> Mark Objective as N/A
-                    </h3>
-                    <button type="button" class="modal-close-btn" id="btnCloseMarkNa" aria-label="Close modal"><i
-                            class='bx bx-x'></i></button>
-                </div>
-                <div class="modal-body">
-                    <p style="font-size: 0.84rem; color: #475569; margin-bottom: 0.85rem;">
-                        Objective: <strong id="markNaObjectiveLabel" style="color: #0f172a;"></strong>
-                    </p>
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label for="markNaReasonInput" class="field-label">JUSTIFICATION / RATIONALE *</label>
-                        <textarea id="markNaReasonInput" class="field-textarea" rows="3"
-                            placeholder="Provide professional justification why this objective does not apply (e.g. Surface dry, no subterranean drainage system present)..."></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn-secondary" id="btnCancelMarkNa">Cancel</button>
-                    <button type="button" class="btn-primary" id="btnConfirmMarkNa"
-                        style="background: #475569; border-color: #475569;">
-                        Mark N/A
-                    </button>
-                </div>
-            </div>
-        </div>
+    <!-- Toast Notification Banner -->
+    <div class="toast-container" id="toastContainer"></div>
 
-        <!-- Admin Operational Notice Modal (Section T) -->
-        <div class="modal-backdrop" id="adminNoticeModal" role="dialog" aria-modal="true"
-            aria-labelledby="adminNoticeTitle">
-            <div class="modal-dialog" style="max-width: 500px;">
-                <div class="modal-header">
-                    <h3 class="modal-title" id="adminNoticeTitle">
-                        <i class='bx bx-broadcast'></i> Send Administrative Notice
-                    </h3>
-                    <button type="button" class="modal-close-btn" id="btnCloseAdminNotice" aria-label="Close modal"><i
-                            class='bx bx-x'></i></button>
-                </div>
-                <div class="modal-body">
-                    <div class="form-row">
-                        <div class="form-group flex-1">
-                            <label for="adminNoticeMode" class="field-label">NOTICE TYPE</label>
-                            <select id="adminNoticeMode" class="field-input">
-                                <option value="targeted" selected>Targeted User Notice</option>
-                                <option value="broadcast">System Announcement (Broadcast)</option>
-                            </select>
-                        </div>
-                        <div class="form-group flex-1" id="adminNoticeTargetGroup">
-                            <label for="adminNoticeTargetUser" class="field-label">RECIPIENT USER</label>
-                            <select id="adminNoticeTargetUser" class="field-input">
-                                <option value="">Select recipient...</option>
-                            </select>
-                        </div>
-                        <div class="form-group flex-1 hidden" id="adminNoticeAudienceGroup">
-                            <label for="adminNoticeAudience" class="field-label">TARGET AUDIENCE</label>
-                            <select id="adminNoticeAudience" class="field-input">
-                                <option value="all" selected>All users</option>
-                                <option value="citizen">Citizens</option>
-                                <option value="engineer">Engineers</option>
-                                <option value="admin">Admins</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label for="adminNoticeCategory" class="field-label">CATEGORY / TEMPLATE</label>
-                        <select id="adminNoticeCategory" class="field-input">
-                            <option value="Credential correction request" selected>Credential correction request
-                            </option>
-                            <option value="Verification information">Verification information</option>
-                            <option value="Account / security notice">Account / security notice</option>
-                            <option value="Administrative account message">Administrative account message</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="adminNoticeTitleInput" class="field-label">NOTICE TITLE *</label>
-                        <input type="text" id="adminNoticeTitleInput" class="field-input"
-                            placeholder="e.g. Professional Registration Clarification Required">
-                    </div>
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label for="adminNoticeMessage" class="field-label">MESSAGE CONTENT *</label>
-                        <textarea id="adminNoticeMessage" class="field-textarea" rows="3"
-                            placeholder="Enter concise operational notification message..."></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn-secondary" id="btnCancelAdminNotice">Cancel</button>
-                    <button type="button" class="btn-primary" id="btnConfirmAdminNotice">Dispatch Notice</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Citizen Request Report Correction Modal -->
-        <div class="modal-backdrop correction-modal-backdrop" id="citizenCorrectionModal" role="dialog"
-            aria-modal="true" aria-labelledby="citizenCorrectionModalTitle">
-            <div class="modal-dialog correction-modal-dialog correction-citizen-dialog">
-                <div class="modal-header">
-                    <h3 class="modal-title" id="citizenCorrectionModalTitle">
-                        <i class='bx bx-edit-alt'></i> Request Report Correction
-                    </h3>
-                    <button type="button" class="modal-close-btn" id="btnCloseCitizenCorrection"
-                        aria-label="Close modal"><i class='bx bx-x'></i></button>
-                </div>
-                <form id="formCitizenCorrection" novalidate>
-                    <div class="modal-body correction-modal-body">
-                        <div class="correction-protection-banner">
-                            <i class='bx bx-shield-quarter'></i>
-                            <div>
-                                <strong>Evidence Integrity Protected:</strong> You may request corrections to your
-                                location details, coordinates, or observation description for
-                                <code id="citCorrReportRef">#REP</code>. Original photographs, AI detections, RVSI
-                                scores, and engineering findings cannot be altered.
-                            </div>
-                        </div>
-
-                        <div id="citCorrErrorBanner" class="correction-error-banner hidden" role="alert"></div>
-
-                        <div class="form-group">
-                            <label for="citCorrLocation" class="field-label">ROAD NAME / LOCATION DESCRIPTION *</label>
-                            <input type="text" id="citCorrLocation" class="field-input" maxlength="200"
-                                placeholder="e.g. Ngong Road near Junction Mall">
-                        </div>
-
-                        <div class="form-group">
-                            <label for="citCorrLandmark" class="field-label">LANDMARK / CORRIDOR REFERENCE (OPTIONAL)</label>
-                            <input type="text" id="citCorrLandmark" class="field-input" maxlength="200"
-                                placeholder="e.g. Opposite bus stage, southbound lane">
-                        </div>
-
-                        <div class="correction-coords-grid">
-                            <div class="form-group">
-                                <label for="citCorrLat" class="field-label">LATITUDE</label>
-                                <input type="number" step="0.000001" id="citCorrLat" class="field-input"
-                                    placeholder="-1.286389">
-                            </div>
-                            <div class="form-group">
-                                <label for="citCorrLng" class="field-label">LONGITUDE</label>
-                                <input type="number" step="0.000001" id="citCorrLng" class="field-input"
-                                    placeholder="36.817223">
-                            </div>
-                        </div>
-                        <p id="citCorrGeoHint" class="field-help-text" style="margin-top: -0.35rem; margin-bottom: 0.75rem;">
-                            Leave coordinates unchanged unless the reported map pin was placed incorrectly.
-                        </p>
-
-                        <div class="form-group">
-                            <label for="citCorrDescription" class="field-label">ORIGINAL OBSERVATION / DESCRIPTION *</label>
-                            <textarea id="citCorrDescription" class="field-textarea" rows="3" maxlength="1000"
-                                placeholder="Describe the infrastructure defect accurately..."></textarea>
-                        </div>
-
-                        <div class="form-group" style="margin-bottom: 0;">
-                            <label for="citCorrReason" class="field-label">REASON FOR CORRECTION REQUEST *</label>
-                            <textarea id="citCorrReason" class="field-textarea" rows="2" maxlength="500"
-                                placeholder="Briefly explain why this metadata correction is needed..."></textarea>
-                        </div>
-                    </div>
-                    <div class="modal-footer correction-modal-footer">
-                        <button type="button" class="btn-secondary" id="btnCancelCitizenCorrection">Cancel</button>
-                        <button type="submit" class="btn-primary" id="btnSubmitCitizenCorrection">
-                            <i class='bx bx-send'></i> Submit Correction Request
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-
-        <!-- Administrator Review Report Correction Modal -->
-        <div class="modal-backdrop correction-modal-backdrop" id="adminCorrectionReviewModal" role="dialog"
-            aria-modal="true" aria-labelledby="adminCorrectionModalTitle">
-            <div class="modal-dialog correction-modal-dialog correction-admin-dialog">
-                <div class="modal-header">
-                    <div>
-                        <h3 class="modal-title" id="adminCorrectionModalTitle">
-                            <i class='bx bx-git-compare'></i> Review Report Correction
-                        </h3>
-                        <span class="correction-modal-sub" id="adminCorrModalSub">Governance Audit Review</span>
-                    </div>
-                    <button type="button" class="modal-close-btn" id="btnCloseAdminCorrection"
-                        aria-label="Close modal"><i class='bx bx-x'></i></button>
-                </div>
-
-                <div class="modal-body correction-modal-body" id="adminCorrModalBody">
-                    <!-- 1. Report Context & Read-only Photo Preview -->
-                    <div class="correction-context-grid">
-                        <div class="correction-context-meta">
-                            <div class="correction-context-row">
-                                <span>Report ID</span>
-                                <code id="admCorrDisplayId">#REP</code>
-                            </div>
-                            <div class="correction-context-row">
-                                <span>Lifecycle Status</span>
-                                <span id="admCorrLifecycleStatus" class="status-chip received">Received</span>
-                            </div>
-                            <div class="correction-context-row">
-                                <span>Infrastructure Type</span>
-                                <strong id="admCorrAssetType">—</strong>
-                            </div>
-                            <div class="correction-context-row">
-                                <span>Defect Classification</span>
-                                <strong id="admCorrDefectClass">—</strong>
-                            </div>
-                            <div class="correction-context-row">
-                                <span>Submitting Citizen</span>
-                                <strong id="admCorrCitizenName">—</strong>
-                            </div>
-                            <div class="correction-context-row">
-                                <span>Submission Date</span>
-                                <span id="admCorrSubmittedDate">—</span>
-                            </div>
-                        </div>
-                        <div class="correction-photo-box" id="admCorrPhotoBox">
-                            <img id="admCorrPhotoPreview" src="" alt="Original Report Evidence (Read-Only)">
-                            <span class="correction-photo-caption">Original Evidence (Protected)</span>
-                        </div>
-                    </div>
-
-                    <!-- 2. Current vs Proposed Diff Table (Only Changed Fields) -->
-                    <div class="correction-section-block">
-                        <div class="correction-section-title">Requested Metadata Changes (Changed Fields Only)</div>
-                        <div class="correction-diff-table" id="admCorrDiffContainer">
-                            <!-- Populated dynamically -->
-                        </div>
-                    </div>
-
-                    <!-- 3. Optional Compact Read-Only Location Preview (Only when coordinates changed) -->
-                    <div class="correction-section-block hidden" id="admCorrMapSection">
-                        <div class="correction-section-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
-                            <span>Compact Geographic Comparison (Read-Only)</span>
-                            <span class="correction-map-legend">
-                                <span class="corr-dot orig"></span> Original
-                                <span class="corr-dot prop" style="margin-left:8px;"></span> Proposed
-                                <span id="admCorrDistanceBadge" class="corr-distance-badge"></span>
-                            </span>
-                        </div>
-                        <div id="adminCorrectionMiniMap" class="correction-mini-map" aria-label="Original versus proposed location preview"></div>
-                    </div>
-
-                    <!-- 4. Citizen Explanation & Request Details -->
-                    <div class="correction-section-block">
-                        <div class="correction-section-title">Citizen Explanation & Request Audit</div>
-                        <div class="correction-reason-box">
-                            <p id="admCorrCitizenReason" style="margin:0 0 0.4rem 0; color:#0f172a; line-height:1.45;"></p>
-                            <div class="correction-meta-line">
-                                <span>Requested: <strong id="admCorrRequestedAt">—</strong></span>
-                                <span id="admCorrDecisionMeta" class="hidden"></span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 5. Inline Approval Confirmation Panel -->
-                    <div id="admCorrApproveConfirmBox" class="correction-confirm-box hidden">
-                        <div style="font-weight:700; color:#065f46; margin-bottom:0.35rem;">
-                            <i class='bx bx-check-shield'></i> Confirm Approved Fields
-                        </div>
-                        <p style="margin:0 0 0.5rem 0; font-size:0.82rem; color:#064e3b;">
-                            Approving will update ONLY the following metadata fields while preserving original values in audit history:
-                            <strong id="admCorrConfirmFieldsList"></strong>.
-                        </p>
-                        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-                            <button type="button" class="btn-primary btn-sm" id="btnFinalApproveCorrection">Confirm & Apply Correction</button>
-                            <button type="button" class="btn-secondary btn-sm" id="btnCancelApproveConfirm">Back</button>
-                        </div>
-                    </div>
-
-                    <!-- 6. Inline Rejection Reason Panel -->
-                    <div id="admCorrRejectBox" class="correction-reject-box hidden">
-                        <label for="admCorrRejectionReasonInput" class="field-label" style="color:#991b1b;">MANDATORY REJECTION EXPLANATION *</label>
-                        <textarea id="admCorrRejectionReasonInput" class="field-textarea" rows="2" maxlength="500"
-                            placeholder="Explain clearly why this correction request cannot be approved..."></textarea>
-                        <div style="display:flex; gap:0.5rem; margin-top:0.5rem; flex-wrap:wrap;">
-                            <button type="button" class="btn-danger btn-sm" id="btnFinalRejectCorrection">Confirm Rejection</button>
-                            <button type="button" class="btn-secondary btn-sm" id="btnCancelRejectBox">Back</button>
-                        </div>
-                    </div>
-
-                    <div id="admCorrModalError" class="correction-error-banner hidden" role="alert"></div>
-                </div>
-
-                <div class="modal-footer correction-modal-footer" id="admCorrFooterControls">
-                    <button type="button" class="btn-secondary" id="btnCancelAdminCorrection">Cancel</button>
-                    <div class="correction-decision-buttons" id="admCorrActionGroup">
-                        <button type="button" class="btn-danger" id="btnOpenRejectCorrection">
-                            <i class='bx bx-x-circle'></i> Reject Correction
-                        </button>
-                        <button type="button" class="btn-primary" id="btnOpenApproveCorrection">
-                            <i class='bx bx-check-circle'></i> Approve Correction
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Toast Notification Banner -->
-        <div class="toast-container" id="toastContainer"></div>
-
-        <!-- Leaflet & Leaflet.markercluster JS -->
-        <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-        <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-        <script src="js/leaflet-heat.js"></script>
-        <script src="js/chart.umd.min.js"></script>
-        <script src="js/api.js"></script>
-        <script src="js/map.js"></script>
-        <script src="js/submission.js"></script>
-        <script src="js/dashboard.js"></script>
-        <script src="js/review.js"></script>
-        <script src="js/app.js"></script>
+    <!-- Leaflet & Leaflet.markercluster JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+    <script src="js/leaflet-heat.js"></script>
+    <script src="js/chart.umd.min.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/map.js"></script>
+    <script src="js/submission.js"></script>
+    <script src="js/dashboard.js"></script>
+    <script src="js/review.js"></script>
+    <script src="js/app.js"></script>
 </body>
 
 </html>
