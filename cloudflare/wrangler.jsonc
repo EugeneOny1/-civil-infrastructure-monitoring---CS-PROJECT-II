@@ -40,8 +40,6 @@
     "MODEL_VERSION": "ssd_mobilenet_v2_lr00015_step1500_v2_1",
     "DETECTION_CONFIDENCE_THRESHOLD": "0.30",
     "DUPLICATE_IOU_THRESHOLD": "0.50",
-    "SMTP_PORT": "587",
-    "SMTP_USE_TLS": "True",
-    "SMTP_SENDER": "infravision-alerts@strathmore.edu"
+    "SMTP_USE_TLS": "True"
   }
 }
