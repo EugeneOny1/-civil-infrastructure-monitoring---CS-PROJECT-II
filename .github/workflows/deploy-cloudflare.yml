@@ -1,6 +1,12 @@
 name: Deploy InfraVision to Cloudflare Containers
 
 on:
+  push:
+    branches:
+      - app-development
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/deploy-cloudflare.yml"
   workflow_dispatch:
     inputs:
       run_tests:
@@ -130,7 +136,7 @@ jobs:
           echo "All required Cloudflare and core application secrets are present."
 
       - name: Azure Login (Read-Only OIDC to resolve existing Blob Storage connection string)
-        if: ${{ inputs.sync_secrets && vars.AZURE_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != '' }}
+        if: ${{ (github.event_name == 'push' || inputs.sync_secrets) && vars.AZURE_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != '' }}
         uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -139,7 +145,7 @@ jobs:
 
       - name: Resolve existing Azure Blob Storage connection string (read-only, masked)
         id: resolve_storage
-        if: ${{ inputs.sync_secrets }}
+        if: ${{ github.event_name == 'push' || inputs.sync_secrets }}
         env:
           EXPLICIT_CONN_STR: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
           STORAGE_ACCOUNT_URL: ${{ vars.AZURE_STORAGE_ACCOUNT_URL || 'https://infravisionst95f582bb.blob.core.windows.net' }}
@@ -195,7 +201,7 @@ jobs:
           echo "worker_url=${WORKER_URL}" >> "${GITHUB_OUTPUT}"
 
       - name: Sync encrypted runtime secrets to Cloudflare Worker
-        if: ${{ inputs.sync_secrets }}
+        if: ${{ github.event_name == 'push' || inputs.sync_secrets }}
         working-directory: cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
