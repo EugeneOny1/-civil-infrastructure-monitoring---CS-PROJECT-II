@@ -113,13 +113,21 @@ def create_app(config_name=None):
     @app.route('/api/health', methods=['GET'])
     def health_check():
         from .services.inference import inference_service
+        from .services.email_service import email_service
+        email_transport = (
+            'acs' if email_service.is_acs_configured()
+            else 'brevo_https' if email_service.is_brevo_configured()
+            else 'smtp' if email_service.is_smtp_configured()
+            else 'unconfigured'
+        )
         return jsonify({
             'status': 'online',
             'system': 'Civil Infrastructure Monitoring System',
             'version': '1.0.0',
             'model': app.config.get('MODEL_VERSION', 'ssd_mobilenet_v2_lr00015_step1500_v2_1'),
             'model_loaded': inference_service.is_loaded,
-            'model_name': inference_service.model_name
+            'model_name': inference_service.model_name,
+            'email_transport': email_transport
         })
 
     # Serve Frontend Single Page App

@@ -9,6 +9,7 @@ import os
 import smtplib
 import secrets
 import string
+import urllib.error
 import urllib.request
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -190,12 +191,22 @@ class EmailService:
                 'api-key': api_key,
                 'Content-Type': 'application/json',
                 'Accept': 'application/json',
+                'User-Agent': 'InfraVision/1.0',
             },
             method='POST',
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            if resp.status < 200 or resp.status >= 300:
-                raise RuntimeError(f'BrevoHTTPStatus:{resp.status}')
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                if resp.status < 200 or resp.status >= 300:
+                    raise RuntimeError(f'BrevoHTTPStatus:{resp.status}')
+        except urllib.error.HTTPError as http_err:
+            err_body = ''
+            try:
+                err_body = http_err.read().decode('utf-8', errors='replace')[:300]
+            except Exception:
+                pass
+            print(f'[EmailService] Brevo HTTP {http_err.code}: {err_body}', flush=True)
+            raise RuntimeError(f'BrevoHTTP{http_err.code}') from http_err
 
     def is_configured(self) -> bool:
         """Checks if real email transport (SMTP, Brevo HTTPS, or explicitly enabled ACS) is configured."""

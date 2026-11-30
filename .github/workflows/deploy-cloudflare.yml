@@ -186,33 +186,6 @@ jobs:
           npm install
           npm run typecheck
 
-      - name: Build Docker image & deploy Cloudflare Worker + Container (standard-3)
-        id: cf_deploy
-        working-directory: cloudflare
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          DEPLOY_LOG="$(mktemp)"
-          trap 'rm -f "${DEPLOY_LOG}"' EXIT
-          DEPLOY_OK=0
-          for attempt in 1 2 3; do
-            echo "Cloudflare deploy attempt ${attempt}/3..."
-            if npx wrangler deploy 2>&1 | tee "${DEPLOY_LOG}"; then
-              DEPLOY_OK=1
-              break
-            fi
-            echo "::warning::wrangler deploy attempt ${attempt} failed (likely transient Cloudflare API 503). Retrying in 20s..."
-            sleep 20
-          done
-          if [[ "${DEPLOY_OK}" -ne 1 ]]; then
-            echo "::error::wrangler deploy failed after 3 attempts."
-            exit 1
-          fi
-          WORKER_URL="$(grep -Eo 'https://[a-zA-Z0-9._-]+\.workers\.dev' "${DEPLOY_LOG}" | head -n 1 || true)"
-          echo "worker_url=${WORKER_URL}" >> "${GITHUB_OUTPUT}"
-
       - name: Sync encrypted runtime secrets to Cloudflare Worker
         if: ${{ github.event_name == 'push' || inputs.sync_secrets }}
         working-directory: cloudflare
@@ -260,8 +233,37 @@ jobs:
           payload = {k: os.environ[k].strip() for k in keys if os.environ.get(k, "").strip()}
           print(json.dumps(payload))
           PY
+          echo "BREVO_API_KEY present: $([[ -n "${BREVO_API_KEY}" ]] && echo yes || echo no)"
+          echo "BREVO_SENDER_EMAIL present: $([[ -n "${BREVO_SENDER_EMAIL}" ]] && echo yes || echo no)"
           npx wrangler secret bulk "${SECRETS_FILE}"
           echo "Encrypted runtime secrets synced to Cloudflare Worker."
+
+      - name: Build Docker image & deploy Cloudflare Worker + Container (standard-3)
+        id: cf_deploy
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          DEPLOY_LOG="$(mktemp)"
+          trap 'rm -f "${DEPLOY_LOG}"' EXIT
+          DEPLOY_OK=0
+          for attempt in 1 2 3; do
+            echo "Cloudflare deploy attempt ${attempt}/3..."
+            if npx wrangler deploy 2>&1 | tee "${DEPLOY_LOG}"; then
+              DEPLOY_OK=1
+              break
+            fi
+            echo "::warning::wrangler deploy attempt ${attempt} failed (likely transient Cloudflare API 503). Retrying in 20s..."
+            sleep 20
+          done
+          if [[ "${DEPLOY_OK}" -ne 1 ]]; then
+            echo "::error::wrangler deploy failed after 3 attempts."
+            exit 1
+          fi
+          WORKER_URL="$(grep -Eo 'https://[a-zA-Z0-9._-]+\.workers\.dev' "${DEPLOY_LOG}" | head -n 1 || true)"
+          echo "worker_url=${WORKER_URL}" >> "${GITHUB_OUTPUT}"
 
       - name: Post-deploy live readiness & runtime verification
         if: ${{ steps.cf_deploy.outputs.worker_url != '' }}

@@ -115,7 +115,7 @@ export default {
 
     // Route all requests to a single named warm instance so every call reuses
     // the already-loaded V2.1 SSD-MobileNetV2 SavedModel and MongoDB pool.
-    const container = getContainer(env.INFRAVISION_CONTAINER, "infravision-primary");
+    const container = getContainer(env.INFRAVISION_CONTAINER, "infravision-primary-v2");
     const upstreamResponse = await container.fetch(request);
 
     const headers = new Headers(upstreamResponse.headers);
