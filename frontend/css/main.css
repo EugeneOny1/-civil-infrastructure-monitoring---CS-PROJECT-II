@@ -2975,8 +2975,7 @@ body.light-theme {
 }
 
 /* Dropdown Bounds Guards */
-.account-dropdown-menu,
-.notification-dropdown-menu {
+.account-dropdown-menu {
     max-width: calc(100vw - 24px) !important;
     right: 0 !important;
     left: auto !important;

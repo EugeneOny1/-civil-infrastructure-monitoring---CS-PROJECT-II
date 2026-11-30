@@ -1069,12 +1069,40 @@ const Review = {
         const areaRatio = Math.round((ai.area_percentage || 0) * 10) / 10;
 
         const predClassEl = document.getElementById('reviewPredictedClass');
+        const addClassesRow = document.getElementById('reviewAdditionalClassesRow');
+        const addClassesEl = document.getElementById('reviewAdditionalClasses');
         const calcSevEl = document.getElementById('reviewCalculatedSeverity');
         const rvsiScore = (ai.rvsi_score !== undefined && ai.rvsi_score !== null)
             ? ai.rvsi_score
             : (this.activeReportData?.report?.metadata?.report_rvsi ?? this.activeReportData?.report?.metadata?.rvsi_score ?? this.currentReport?.metadata?.report_rvsi);
 
         if (predClassEl) predClassEl.textContent = defectClass;
+
+        // Display-only secondary detected categories (reusing existing detected_classes / detections; zero math changes)
+        const rawClasses = Array.isArray(ai.detected_classes) && ai.detected_classes.length > 0
+            ? ai.detected_classes
+            : detections.map(d => d.class_name || d.defect_class).filter(Boolean);
+        const primaryLower = String(defectClass || '').trim().toLowerCase();
+        const seenExtra = new Set();
+        const additionalClasses = [];
+        rawClasses.forEach(c => {
+            const label = String(c || '').trim();
+            const key = label.toLowerCase();
+            if (label && key !== 'none detected' && key !== primaryLower && !seenExtra.has(key)) {
+                seenExtra.add(key);
+                additionalClasses.push(label);
+            }
+        });
+        if (addClassesRow && addClassesEl) {
+            if (additionalClasses.length > 0) {
+                addClassesEl.textContent = additionalClasses.join(', ');
+                addClassesRow.classList.remove('hidden');
+            } else {
+                addClassesEl.textContent = '—';
+                addClassesRow.classList.add('hidden');
+            }
+        }
+
         if (calcSevEl) calcSevEl.textContent = `RELATIVE VISUAL SEVERITY: ${severity}${rvsiScore != null ? ` (RVSI: ${rvsiScore})` : ''}`;
 
         const confEl = document.getElementById('telemConfidence');

@@ -327,13 +327,29 @@ const App = {
         // Notification bell toggle & mark all read (Section 11)
         const btnBell = document.getElementById('btnNotificationBell');
         const notifDropdown = document.getElementById('notificationDropdown');
+        const positionMobileNotificationDropdown = () => {
+            if (!btnBell || !notifDropdown) return;
+            if (window.innerWidth <= 768) {
+                const rect = btnBell.getBoundingClientRect();
+                const topPx = Math.max(56, Math.min(Math.round(rect.bottom + 8), window.innerHeight - 220));
+                notifDropdown.style.top = `${topPx}px`;
+            } else {
+                notifDropdown.style.top = '';
+            }
+        };
         if (btnBell && notifDropdown) {
             btnBell.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const isHidden = notifDropdown.classList.contains('hidden');
                 notifDropdown.classList.toggle('hidden', !isHidden);
                 if (isHidden) {
+                    positionMobileNotificationDropdown();
                     this.loadNotifications();
+                }
+            });
+            window.addEventListener('resize', () => {
+                if (!notifDropdown.classList.contains('hidden')) {
+                    positionMobileNotificationDropdown();
                 }
             });
         }
@@ -1726,15 +1742,19 @@ const App = {
                                         <i class='bx bx-link-external'></i> EBK Register
                                     </a>
                                 ` : ''}
-                                ${isEngineer && !isVerified ? `
+                                ${isEngineer && u.verification_status === 'pending' ? `
                                     <button type="button" class="btn-action-verify" onclick="App.handleVerifyUser('${uid}', 'verified')">
                                         <i class='bx bx-user-check'></i> Verify
                                     </button>
-                                    ${u.verification_status !== 'rejected' ? `
                                     <button type="button" class="btn-action-reject" onclick="App.openRejectionModal('${uid}', '${(u.name || 'Engineer').replace(/'/g, "\\'")}', '${u.email}')">
                                         <i class='bx bx-user-x'></i> Reject
-                                    </button>` : ''}
-                                ` : (!isEngineer ? `<span style="color: #86868b; font-size: 0.8rem;">Active</span>` : '')}
+                                    </button>
+                                ` : (isEngineer && u.verification_status === 'rejected' ? `
+                                    <button type="button" class="btn-action-verify btn-action-verify-disabled" disabled aria-disabled="true" title="Awaiting corrected application">
+                                        <i class='bx bx-user-check'></i> Verify
+                                    </button>
+                                    <span class="verify-disabled-hint">Awaiting corrected application</span>
+                                ` : (!isEngineer ? `<span style="color: #86868b; font-size: 0.8rem;">Active</span>` : ''))}
                                 <button type="button" class="btn-micro" style="padding: 2px 6px; font-size: 0.75rem;" title="Send targeted notice to ${u.name}" onclick="App.openTargetedNotice('${uid}', '${(u.name || 'User').replace(/'/g, "\\'")}', '${u.email}')">
                                     <i class='bx bx-envelope'></i> Notice
                                 </button>
@@ -2688,7 +2708,7 @@ const App = {
     },
 
     openCitizenCorrectionModal(reportId) {
-        const item = (this.trackingItems || []).find(it => {
+        const item = (this.citizenReports || []).find(it => {
             const r = it.report || {};
             return String(r._id || r.report_id) === String(reportId);
         });

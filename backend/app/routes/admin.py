@@ -108,6 +108,14 @@ def verify_professional_user(current_user, user_id):
         }), 200
 
     elif new_status == 'verified':
+        current_status = str(target.get('verification_status') or 'pending').strip().lower()
+        if current_status == 'verified':
+            return jsonify({'error': 'Engineer account is already verified.'}), 409
+        if current_status != 'pending':
+            return jsonify({
+                'error': 'Cannot verify a rejected Engineer application until the applicant corrects and explicitly resubmits their registration details.'
+            }), 409
+
         # Check whether another verified engineer already holds the same normalized EBK number
         if ebk_number:
             norm_ebk = ebk_number.strip().upper()

@@ -2042,16 +2042,20 @@
                     <div class="terminal-right-pane">
                         <div class="output-block">
                             <div class="spec-row">
-                                <span class="spec-label">PREDICTED CLASS:</span>
+                                <span class="spec-label">PRIMARY PREDICTED CATEGORY:</span>
                                 <span class="spec-value defect-bold" id="reviewPredictedClass">—</span>
+                            </div>
+                            <div class="spec-row hidden" id="reviewAdditionalClassesRow">
+                                <span class="spec-label">ADDITIONAL DETECTED CATEGORIES:</span>
+                                <span class="spec-value" id="reviewAdditionalClasses" style="font-weight: 600; color: #0369a1;">—</span>
                             </div>
 
                             <div class="action-matrix-card">
                                 <span class="matrix-tag">RELATIVE VISUAL SEVERITY</span>
                                 <p class="matrix-severity" id="reviewCalculatedSeverity">RELATIVE VISUAL SEVERITY: —</p>
-                                <p class="matrix-sla">Image-derived monitoring priority based on visible defect extent
-                                    and distribution. This is not a structural safety rating and remains subject to
-                                    professional verification.</p>
+                                <p class="matrix-sla">Overall image-level RVSI is calculated from all accepted defect
+                                    detections without double-counting overlapping boxes. This is preliminary
+                                    image-derived monitoring evidence, not a physical structural safety assessment.</p>
                             </div>
                         </div>
 

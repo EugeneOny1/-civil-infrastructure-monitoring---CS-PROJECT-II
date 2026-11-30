@@ -1745,12 +1745,63 @@
     margin-top: 2px;
 }
 
-@media (max-width: 430px) {
+@media (max-width: 768px) {
     .notification-dropdown-menu {
-        right: -50px;
-        width: 290px;
+        position: fixed;
+        top: 124px;
+        left: 12px;
+        right: 12px;
+        width: auto;
         max-width: calc(100vw - 24px);
+        max-height: calc(100dvh - 140px);
+        z-index: 2000;
+        box-sizing: border-box;
     }
+
+    .notification-items-list {
+        max-height: calc(100dvh - 200px);
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .notification-item {
+        min-height: 44px;
+        box-sizing: border-box;
+    }
+
+    .notification-item-header {
+        flex-wrap: wrap;
+    }
+
+    .notification-item-title,
+    .notification-item-message,
+    .notification-item-link {
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+
+    .btn-mark-all-read {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 8px;
+    }
+}
+
+.btn-action-verify-disabled,
+.btn-action-verify:disabled {
+    background: #cbd5e1 !important;
+    color: #475569 !important;
+    border-color: #cbd5e1 !important;
+    cursor: not-allowed !important;
+    opacity: 0.85;
+    box-shadow: none !important;
+}
+
+.verify-disabled-hint {
+    font-size: 0.7rem;
+    color: #64748b;
+    font-style: italic;
 }
 
 /* ── Public Landing Page ──────────────────────────────────── */
