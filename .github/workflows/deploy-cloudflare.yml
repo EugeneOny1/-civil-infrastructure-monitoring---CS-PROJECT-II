@@ -130,7 +130,7 @@ jobs:
           echo "All required Cloudflare and core application secrets are present."
 
       - name: Azure Login (Read-Only OIDC to resolve existing Blob Storage connection string)
-        if: ${{ inputs.sync_secrets && secrets.AZURE_STORAGE_CONNECTION_STRING == '' && vars.AZURE_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != '' }}
+        if: ${{ inputs.sync_secrets && vars.AZURE_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != '' }}
         uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
