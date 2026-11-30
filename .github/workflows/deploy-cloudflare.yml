@@ -196,7 +196,20 @@ jobs:
           set -euo pipefail
           DEPLOY_LOG="$(mktemp)"
           trap 'rm -f "${DEPLOY_LOG}"' EXIT
-          npx wrangler deploy 2>&1 | tee "${DEPLOY_LOG}"
+          DEPLOY_OK=0
+          for attempt in 1 2 3; do
+            echo "Cloudflare deploy attempt ${attempt}/3..."
+            if npx wrangler deploy 2>&1 | tee "${DEPLOY_LOG}"; then
+              DEPLOY_OK=1
+              break
+            fi
+            echo "::warning::wrangler deploy attempt ${attempt} failed (likely transient Cloudflare API 503). Retrying in 20s..."
+            sleep 20
+          done
+          if [[ "${DEPLOY_OK}" -ne 1 ]]; then
+            echo "::error::wrangler deploy failed after 3 attempts."
+            exit 1
+          fi
           WORKER_URL="$(grep -Eo 'https://[a-zA-Z0-9._-]+\.workers\.dev' "${DEPLOY_LOG}" | head -n 1 || true)"
           echo "worker_url=${WORKER_URL}" >> "${GITHUB_OUTPUT}"
 
