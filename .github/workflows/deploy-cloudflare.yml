@@ -1,0 +1,274 @@
+name: Deploy InfraVision to Cloudflare Containers
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_tests:
+        description: "Run automated regression tests before deploying to Cloudflare"
+        required: true
+        type: boolean
+        default: false
+      sync_secrets:
+        description: "Sync encrypted runtime secrets from GitHub Secrets & Azure Storage to Cloudflare Worker"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cloudflare-containers-deploy
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.11"
+  NODE_VERSION: "22"
+  EXPECTED_MODEL_VERSION: "ssd_mobilenet_v2_lr00015_step1500_v2_1"
+  EXPECTED_SAVED_MODEL_SHA256: "384977d303af3e293dfbff4ae922cd0e7fd8a72b9a9713bb08b9378fc2f205a9"
+  EXPECTED_FINGERPRINT_SHA256: "e8536ffb467db6879a7d0207a272cd0c9c10c19381c4224e3d9cbb253b69f4ee"
+  EXPECTED_VARIABLES_DATA_SHA256: "48c9c32dc59d15f281e69a18125489210693e1fe1fa5c4c2e8971630322efa7e"
+  EXPECTED_VARIABLES_INDEX_SHA256: "1e4861f42b49fafc321fe8dba62bf8aa66513c6744df5cb720e51d99d109ea42"
+
+jobs:
+  regression-tests:
+    name: Verify V2.1 SavedModel & Run Regression Tests
+    if: ${{ inputs.run_tests }}
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand({ ping: 1 })' --quiet"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Check out repository and V2.1 SavedModel
+        uses: actions/checkout@v4
+
+      - name: Verify V2.1 SavedModel checksums
+        run: |
+          set -euo pipefail
+          MODEL_DIR="backend/models/structural_defect_detector"
+          printf '%s  %s\n' "${EXPECTED_SAVED_MODEL_SHA256}" "${MODEL_DIR}/saved_model.pb" | sha256sum -c -
+          printf '%s  %s\n' "${EXPECTED_FINGERPRINT_SHA256}" "${MODEL_DIR}/fingerprint.pb" | sha256sum -c -
+          printf '%s  %s\n' "${EXPECTED_VARIABLES_DATA_SHA256}" "${MODEL_DIR}/variables/variables.data-00000-of-00001" | sha256sum -c -
+          printf '%s  %s\n' "${EXPECTED_VARIABLES_INDEX_SHA256}" "${MODEL_DIR}/variables/variables.index" | sha256sum -c -
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Prepare test environment, fixtures, and seed MongoDB
+        env:
+          MONGO_URI: "mongodb://127.0.0.1:27017/civil_infrastructure"
+          TEST_MONGO_URI: "mongodb://127.0.0.1:27017/civil_infrastructure_test"
+          DB_NAME: "civil_infrastructure"
+          TEST_DB_NAME: "civil_infrastructure_test"
+        run: |
+          python backend/scripts/prepare_ci_environment.py
+
+      - name: Run full InfraVision test suite
+        env:
+          MONGO_URI: "mongodb://127.0.0.1:27017/civil_infrastructure"
+          TEST_MONGO_URI: "mongodb://127.0.0.1:27017/civil_infrastructure_test"
+          DB_NAME: "civil_infrastructure"
+          TEST_DB_NAME: "civil_infrastructure_test"
+        run: |
+          python -m unittest discover -s tests -v
+
+  deploy-cloudflare:
+    name: Build Container & Deploy to Cloudflare Containers (standard-3)
+    needs: [regression-tests]
+    if: ${{ !cancelled() && (needs.regression-tests.result == 'success' || needs.regression-tests.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository and V2.1 SavedModel
+        uses: actions/checkout@v4
+
+      - name: Verify V2.1 SavedModel checksums
+        run: |
+          set -euo pipefail
+          MODEL_DIR="backend/models/structural_defect_detector"
+          printf '%s  %s\n' "${EXPECTED_SAVED_MODEL_SHA256}" "${MODEL_DIR}/saved_model.pb" | sha256sum -c -
+          printf '%s  %s\n' "${EXPECTED_FINGERPRINT_SHA256}" "${MODEL_DIR}/fingerprint.pb" | sha256sum -c -
+          printf '%s  %s\n' "${EXPECTED_VARIABLES_DATA_SHA256}" "${MODEL_DIR}/variables/variables.data-00000-of-00001" | sha256sum -c -
+          printf '%s  %s\n' "${EXPECTED_VARIABLES_INDEX_SHA256}" "${MODEL_DIR}/variables/variables.index" | sha256sum -c -
+
+      - name: Verify required Cloudflare & existing app secrets exist
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MONGO_URI: ${{ secrets.MONGO_URI }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for var in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID MONGO_URI SECRET_KEY JWT_SECRET_KEY; do
+            if [[ -z "${!var:-}" ]]; then
+              missing+=("${var}")
+            fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Missing required GitHub Secrets for Cloudflare Containers deployment: ${missing[*]}"
+            echo "Add them in GitHub Repository Settings -> Secrets and variables -> Actions, then re-run."
+            exit 1
+          fi
+          echo "All required Cloudflare and core application secrets are present."
+
+      - name: Azure Login (Read-Only OIDC to resolve existing Blob Storage connection string)
+        if: ${{ inputs.sync_secrets && secrets.AZURE_STORAGE_CONNECTION_STRING == '' && vars.AZURE_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != '' }}
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Resolve existing Azure Blob Storage connection string (read-only, masked)
+        id: resolve_storage
+        if: ${{ inputs.sync_secrets }}
+        env:
+          EXPLICIT_CONN_STR: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
+          STORAGE_ACCOUNT_URL: ${{ vars.AZURE_STORAGE_ACCOUNT_URL || 'https://infravisionst95f582bb.blob.core.windows.net' }}
+          RESOURCE_GROUP: "infravision-rg"
+        run: |
+          set -euo pipefail
+          if [[ -n "${EXPLICIT_CONN_STR}" ]]; then
+            echo "::add-mask::${EXPLICIT_CONN_STR}"
+            echo "conn_str=${EXPLICIT_CONN_STR}" >> "${GITHUB_OUTPUT}"
+            echo "Using AZURE_STORAGE_CONNECTION_STRING from GitHub Secrets."
+            exit 0
+          fi
+
+          STORAGE_HOST="${STORAGE_ACCOUNT_URL#https://}"
+          STORAGE_ACCOUNT_NAME="${STORAGE_HOST%%.*}"
+          CONN_STR="$(az storage account show-connection-string \
+            --name "${STORAGE_ACCOUNT_NAME}" \
+            --resource-group "${RESOURCE_GROUP}" \
+            --query "connectionString" -o tsv 2>/dev/null | tr -d '\r' || true)"
+
+          if [[ -z "${CONN_STR}" ]]; then
+            echo "::error::Could not resolve Azure Blob Storage connection string for '${STORAGE_ACCOUNT_NAME}' in '${RESOURCE_GROUP}'. Either grant Storage Account Key Reader or add AZURE_STORAGE_CONNECTION_STRING to GitHub Secrets."
+            exit 1
+          fi
+
+          echo "::add-mask::${CONN_STR}"
+          echo "conn_str=${CONN_STR}" >> "${GITHUB_OUTPUT}"
+          echo "Securely resolved read-only connection string for existing Azure Blob Storage account '${STORAGE_ACCOUNT_NAME}' (Azure Container App untouched)."
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Cloudflare Worker & Container dependencies
+        working-directory: cloudflare
+        run: |
+          npm install
+          npm run typecheck
+
+      - name: Build Docker image & deploy Cloudflare Worker + Container (standard-3)
+        id: cf_deploy
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          DEPLOY_LOG="$(mktemp)"
+          trap 'rm -f "${DEPLOY_LOG}"' EXIT
+          npx wrangler deploy 2>&1 | tee "${DEPLOY_LOG}"
+          WORKER_URL="$(grep -Eo 'https://[a-zA-Z0-9._-]+\.workers\.dev' "${DEPLOY_LOG}" | head -n 1 || true)"
+          echo "worker_url=${WORKER_URL}" >> "${GITHUB_OUTPUT}"
+
+      - name: Sync encrypted runtime secrets to Cloudflare Worker
+        if: ${{ inputs.sync_secrets }}
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MONGO_URI: ${{ secrets.MONGO_URI }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
+          AZURE_STORAGE_CONNECTION_STRING: ${{ steps.resolve_storage.outputs.conn_str }}
+          SMTP_HOST: ${{ vars.SMTP_HOST || secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT || secrets.SMTP_PORT || '587' }}
+          SMTP_USER: ${{ vars.SMTP_USER || secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_SENDER: ${{ vars.SMTP_SENDER || secrets.SMTP_SENDER }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          CORS_ORIGINS: ${{ vars.CF_CORS_ORIGINS || secrets.CF_CORS_ORIGINS }}
+        run: |
+          set -euo pipefail
+          SECRETS_FILE="$(mktemp)"
+          chmod 600 "${SECRETS_FILE}"
+          trap 'rm -f "${SECRETS_FILE}"' EXIT
+          python3 - <<'PY' > "${SECRETS_FILE}"
+          import json, os
+
+          keys = [
+              "MONGO_URI",
+              "SECRET_KEY",
+              "JWT_SECRET_KEY",
+              "AZURE_STORAGE_CONNECTION_STRING",
+              "SMTP_HOST",
+              "SMTP_PORT",
+              "SMTP_USER",
+              "SMTP_PASSWORD",
+              "SMTP_SENDER",
+              "GOOGLE_CLIENT_ID",
+              "GOOGLE_CLIENT_SECRET",
+              "CORS_ORIGINS",
+          ]
+          payload = {k: os.environ[k].strip() for k in keys if os.environ.get(k, "").strip()}
+          print(json.dumps(payload))
+          PY
+          npx wrangler secret bulk "${SECRETS_FILE}"
+          echo "Encrypted runtime secrets synced to Cloudflare Worker."
+
+      - name: Post-deploy live readiness & runtime verification
+        if: ${{ steps.cf_deploy.outputs.worker_url != '' }}
+        env:
+          WORKER_URL: ${{ steps.cf_deploy.outputs.worker_url }}
+        run: |
+          set -euo pipefail
+          echo "Verifying deployed Cloudflare Containers runtime at: ${WORKER_URL}"
+          for attempt in $(seq 1 18); do
+            HTTP_CODE="$(curl -sS -o /tmp/ready.json -w '%{http_code}' -D /tmp/ready.headers "${WORKER_URL}/ready" || echo "000")"
+            echo "Attempt ${attempt}/18: /ready -> HTTP ${HTTP_CODE}"
+            if [[ "${HTTP_CODE}" == "200" ]]; then
+              grep -i "x-infravision-runtime: cloudflare-containers" /tmp/ready.headers
+              cat /tmp/ready.json
+              echo ""
+              curl -fsS "${WORKER_URL}/api/health"
+              echo ""
+              curl -fsS "${WORKER_URL}/api/reports/public/recent?limit=3" >/dev/null
+              echo "Verified /ready, /api/health, and /api/reports/public/recent on Cloudflare Containers!"
+              {
+                echo "### InfraVision Cloudflare Containers Deployment Summary"
+                echo "- **Cloudflare URL:** ${WORKER_URL}"
+                echo "- **Instance Type:** \`standard-3\` (2 vCPU / 8 GiB RAM / 16 GB disk)"
+                echo "- **SavedModel Version:** \`${EXPECTED_MODEL_VERSION}\`"
+                echo "- **Azure Status:** Completely untouched and preserved as fallback"
+              } >> "${GITHUB_STEP_SUMMARY}"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::warning::Container did not reach HTTP 200 on /ready within 180s. Check 'wrangler tail' or Cloudflare dashboard logs."
+          cat /tmp/ready.json 2>/dev/null || true
+          exit 1

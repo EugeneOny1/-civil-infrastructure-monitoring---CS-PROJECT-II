@@ -1,0 +1,20 @@
+{
+  "name": "infravision-cloudflare-containers",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Independent Cloudflare Containers deployment wrapper for InfraVision (preserves Azure Container Apps)",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy",
+    "dry-run": "wrangler deploy --dry-run",
+    "tail": "wrangler tail"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "^0.0.32"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260401.0",
+    "typescript": "^5.8.2",
+    "wrangler": "^4.14.0"
+  }
+}

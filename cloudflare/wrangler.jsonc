@@ -1,0 +1,47 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "infravision-cf",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  "containers": [
+    {
+      "class_name": "InfraVisionContainer",
+      "image": "../Dockerfile",
+      "image_build_context": "..",
+      "instance_type": "standard-3",
+      "max_instances": 2
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "INFRAVISION_CONTAINER",
+        "class_name": "InfraVisionContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["InfraVisionContainer"]
+    }
+  ],
+  "vars": {
+    "FLASK_ENV": "production",
+    "DB_NAME": "civil_infrastructure",
+    "REQUIRE_PERSISTENT_DB": "True",
+    "ENABLE_DEMO_OTP": "False",
+    "STORAGE_BACKEND": "azure",
+    "AZURE_STORAGE_CONTAINER": "defect-images",
+    "MODEL_VERSION": "ssd_mobilenet_v2_lr00015_step1500_v2_1",
+    "DETECTION_CONFIDENCE_THRESHOLD": "0.30",
+    "DUPLICATE_IOU_THRESHOLD": "0.50",
+    "SMTP_PORT": "587",
+    "SMTP_USE_TLS": "True",
+    "SMTP_SENDER": "infravision-alerts@strathmore.edu"
+  }
+}
