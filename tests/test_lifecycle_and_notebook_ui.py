@@ -72,6 +72,8 @@ class TestLifecycleDisplayAndNotebookUI(unittest.TestCase):
         self.assertIn('if (loadToken !== this._activeReportLoadToken) return;', review_js)
         self.assertIn('extractReportCoordinates(report, asset = null)', review_js)
         self.assertNotIn("!this.caseworkReports.some(r => (r.report_id || r._id) === targetId)", review_js)
+        self.assertIn("stageVerified.classList.toggle('hidden', !isVerified);", review_js)
+        self.assertIn("stageUnderReview.classList.toggle('hidden', !isUnderReview);", review_js)
 
     def test_mandatory_coordinate_validation_for_new_submissions(self):
         sub_js = self._read('frontend', 'js', 'submission.js')

@@ -729,9 +729,19 @@ const Review = {
             const hasReview = Boolean(data.review || (data.report.metadata?.engineer_assessment && data.report.metadata?.engineer_assessment?.decision));
 
             // Contextual Stage Visibility (Canonical: Received -> Verified -> Under Review -> Resolved)
-            if (stageReceived) stageReceived.style.display = isReceived ? 'flex' : 'none';
-            if (stageVerified) stageVerified.style.display = isVerified ? 'flex' : 'none';
-            if (stageUnderReview) stageUnderReview.style.display = isUnderReview ? 'flex' : 'none';
+            // Toggle both .hidden (which has !important) and display so stage action buttons actually appear
+            if (stageReceived) {
+                stageReceived.classList.toggle('hidden', !isReceived);
+                stageReceived.style.display = isReceived ? 'flex' : 'none';
+            }
+            if (stageVerified) {
+                stageVerified.classList.toggle('hidden', !isVerified);
+                stageVerified.style.display = isVerified ? 'flex' : 'none';
+            }
+            if (stageUnderReview) {
+                stageUnderReview.classList.toggle('hidden', !isUnderReview);
+                stageUnderReview.style.display = isUnderReview ? 'flex' : 'none';
+            }
 
             // Submitter & Authorship distinction
             const submitter = data.submitter || {};
