@@ -6,6 +6,7 @@ on:
       - app-development
     paths:
       - "cloudflare/**"
+      - "frontend/**"
       - ".github/workflows/deploy-cloudflare.yml"
   workflow_dispatch:
     inputs:

@@ -134,15 +134,14 @@ const Review = {
                     window.App?.showToast("Please select a report first.", true);
                     return;
                 }
-                const lat = this.currentReport.latitude || this.currentReport.metadata?.latitude;
-                const lng = this.currentReport.longitude || this.currentReport.metadata?.longitude;
-                if (!lat || !lng) {
+                const coords = this.extractReportCoordinates(this.currentReport, this.activeReportData?.asset);
+                if (!coords) {
                     window.App?.showToast("No geographic coordinates recorded for this defect report.", true);
                     return;
                 }
                 const reportId = this.currentReport.report_id || this.currentReport._id;
                 window.App?.navigateTo('view-map');
-                window.DefectMap?.showReportOnMap(reportId, lat, lng);
+                window.DefectMap?.showReportOnMap(reportId, coords.lat, coords.lng);
             });
         }
 
@@ -153,10 +152,28 @@ const Review = {
         const drawerBackdrop = document.getElementById('notebookDrawerBackdrop');
 
         const openDrawer = () => {
-            if (drawerOverlay) {
-                drawerOverlay.classList.remove('hidden');
-                drawerOverlay.style.display = 'flex';
+            if (!drawerOverlay) return;
+            // Portal drawer overlay to document.body so ancestor transform/will-change
+            // on .view-section.active never traps position:fixed above the viewport
+            if (drawerOverlay.parentElement !== document.body) {
+                document.body.appendChild(drawerOverlay);
             }
+            drawerOverlay.classList.remove('hidden');
+            drawerOverlay.style.display = 'flex';
+            document.body.classList.add('notebook-drawer-open');
+
+            const drawerBody = drawerOverlay.querySelector('.notebook-drawer-body');
+            if (drawerBody) drawerBody.scrollTop = 0;
+            window.requestAnimationFrame(() => {
+                if (drawerBody) drawerBody.scrollTop = 0;
+                if (btnCloseDrawer && typeof btnCloseDrawer.focus === 'function') {
+                    try {
+                        btnCloseDrawer.focus({ preventScroll: true });
+                    } catch (_) {
+                        // Older browsers without preventScroll option
+                    }
+                }
+            });
         };
 
         const closeDrawer = () => {
@@ -164,6 +181,7 @@ const Review = {
                 drawerOverlay.classList.add('hidden');
                 drawerOverlay.style.display = 'none';
             }
+            document.body.classList.remove('notebook-drawer-open');
         };
 
         if (btnOpenDrawer) btnOpenDrawer.addEventListener('click', openDrawer);
@@ -382,6 +400,33 @@ const Review = {
         }
     },
 
+    extractReportCoordinates(report, asset = null) {
+        if (!report) return null;
+        const parseNum = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))) ? Number(v) : null;
+        const meta = report.metadata || {};
+        const geo = Array.isArray(report.location?.coordinates) && report.location.coordinates.length >= 2
+            ? report.location.coordinates
+            : (Array.isArray(meta.location?.coordinates) && meta.location.coordinates.length >= 2 ? meta.location.coordinates : null);
+
+        const lat = parseNum(report.latitude)
+            ?? parseNum(meta.latitude)
+            ?? parseNum(report.coordinates?.lat)
+            ?? parseNum(meta.coordinates?.lat)
+            ?? parseNum(asset?.coordinates?.lat)
+            ?? (geo ? parseNum(geo[1]) : null);
+        const lng = parseNum(report.longitude)
+            ?? parseNum(meta.longitude)
+            ?? parseNum(report.coordinates?.lng)
+            ?? parseNum(meta.coordinates?.lng)
+            ?? parseNum(asset?.coordinates?.lng)
+            ?? (geo ? parseNum(geo[0]) : null);
+
+        if (lat === null || lng === null) return null;
+        if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+        if (lat === 0 && lng === 0) return null;
+        return { lat, lng };
+    },
+
     async loadCaseworkList(preselectReportId = null) {
         const reportSelect = document.getElementById('reviewReportSelect');
         if (!reportSelect) return;
@@ -391,7 +436,7 @@ const Review = {
             const data = await window.Api.getReports({ limit: 100 });
             this.caseworkReports = data.reports || [];
 
-            if (this.caseworkReports.length === 0) {
+            if (this.caseworkReports.length === 0 && !preselectReportId) {
                 reportSelect.innerHTML = `<option value="">No defect casework available</option>`;
                 this.renderEmptyCaseworkState("No infrastructure reports exist yet in the database.");
                 return;
@@ -400,14 +445,28 @@ const Review = {
             // Populate select dropdown with real report context
             this.populateReportSelectOptions(this.caseworkReports);
 
-            // Determine which report to load
-            let targetId = preselectReportId;
-            if (!targetId || !this.caseworkReports.some(r => (r.report_id || r._id) === targetId)) {
+            // Determine which report to load — NEVER silently substitute another report
+            // when a specific report identifier was requested.
+            let targetId = preselectReportId ? String(preselectReportId).trim() : null;
+            if (targetId) {
+                const normalizedTarget = targetId.replace(/^#/, '').toLowerCase();
+                const matched = this.caseworkReports.find(r => {
+                    const rid = String(r.report_id || '').trim().toLowerCase();
+                    const oid = String(r._id || '').trim().toLowerCase();
+                    const did = String(r.display_id || '').replace(/^#/, '').trim().toLowerCase();
+                    return rid === normalizedTarget || oid === normalizedTarget || did === normalizedTarget;
+                });
+                if (matched) {
+                    targetId = matched.report_id || matched._id;
+                }
+            } else if (this.caseworkReports.length > 0) {
                 targetId = this.caseworkReports[0].report_id || this.caseworkReports[0]._id;
             }
 
-            reportSelect.value = targetId;
-            await this.loadReportForReview(targetId);
+            if (targetId) {
+                reportSelect.value = targetId;
+                await this.loadReportForReview(targetId);
+            }
 
         } catch (err) {
             console.error("[Review] Failed loading casework list:", err);
@@ -549,24 +608,46 @@ const Review = {
 
     async loadReportForReview(reportId) {
         if (!reportId) {
+            this.currentReport = null;
+            this.currentAssessment = null;
             this.renderEmptyCaseworkState();
             return;
         }
 
+        this._activeReportLoadToken = (this._activeReportLoadToken || 0) + 1;
+        const loadToken = this._activeReportLoadToken;
+
         try {
             const data = await window.Api.getReportById(reportId);
+            // Ignore stale asynchronous responses if the user switched to another report
+            if (loadToken !== this._activeReportLoadToken) return;
+
             this.currentReport = data.report;
             this.currentAssessment = data.assessment;
 
-            // Sync select dropdown if not already matched
+            const canonicalId = data.report.report_id || data.report._id || reportId;
+
+            // Sync select dropdown and ensure the loaded report exists as an option
             const reportSelect = document.getElementById('reviewReportSelect');
-            if (reportSelect && reportSelect.value !== reportId) {
-                reportSelect.value = reportId;
+            if (reportSelect) {
+                const hasOption = Array.from(reportSelect.options).some(opt => opt.value === canonicalId);
+                if (!hasOption) {
+                    const opt = document.createElement('option');
+                    opt.value = canonicalId;
+                    const optDisplay = data.report.display_id || canonicalId;
+                    const optLoc = data.asset?.location || data.report.metadata?.location_name || 'Corridor';
+                    const optDef = data.assessment?.defect_class || data.report.metadata?.defect_class || 'Distress';
+                    opt.textContent = `${optDisplay.startsWith('#') ? optDisplay : '#' + optDisplay} — ${optDef} (${data.report.status || 'Received'}) • ${optLoc}`;
+                    reportSelect.insertBefore(opt, reportSelect.firstChild);
+                }
+                if (reportSelect.value !== canonicalId) {
+                    reportSelect.value = canonicalId;
+                }
             }
 
             // Sync URL with clean bookmarkable report_id query parameter
             const url = new URL(window.location);
-            url.searchParams.set('report_id', reportId);
+            url.searchParams.set('report_id', canonicalId);
             window.history.replaceState({}, '', url);
 
             // Populate Case Meta Header: Infrastructure Asset and Lifecycle Status
@@ -879,9 +960,13 @@ const Review = {
             }
 
         } catch (e) {
+            if (loadToken !== this._activeReportLoadToken) return;
             console.error("[Review] Load report review error:", e);
-            window.App.showToast("Failed to load defect report for review.", true);
-            this.renderEmptyCaseworkState("Could not retrieve defect report.");
+            this.currentReport = null;
+            this.currentAssessment = null;
+            this.activeReportData = null;
+            window.App.showToast(e?.message || "Failed to load the selected defect report for review.", true);
+            this.renderEmptyCaseworkState("Could not retrieve the selected defect report.");
         }
     },
 

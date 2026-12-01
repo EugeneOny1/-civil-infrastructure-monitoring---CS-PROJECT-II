@@ -887,7 +887,7 @@
    -------------------------------------------------------------------------- */
 .citizen-reports-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
     gap: 1.25rem;
 }
 
@@ -2513,7 +2513,8 @@
         padding: 0.85rem !important;
     }
 
-    #view-review .notebook-objective-item {
+    #view-review .notebook-objective-item,
+    #inspectionNotebookDrawer .notebook-objective-item {
         padding: 0.5rem !important;
     }
 }
@@ -3153,5 +3154,158 @@ body.correction-modal-open {
         font-size: 0.78rem;
         white-space: normal;
         word-break: break-word;
+    }
+}
+
+/* ============================================================================
+   FINAL APPLICATION-WIDE MOBILE RESPONSIVENESS AUDIT (320px - 768px)
+   Component-scoped rules — no blind body overflow-x: hidden.
+   ============================================================================ */
+@media (max-width: 768px) {
+    .view-section,
+    .view-header,
+    .glass-card,
+    .card,
+    .auth-card,
+    .dashboard-grid,
+    .kpi-grid,
+    .admin-grid,
+    .map-filters-bar,
+    .map-controls-bar,
+    .monitoring-intel-panel,
+    .tracking-active-card {
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+    }
+
+    .view-header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.75rem;
+    }
+
+    /* Prevent inline min-width: 260px/300px toolbar wrappers in Defect Review & Admin from overflowing 320px-390px viewports */
+    #view-review [style*="min-width: 260px"],
+    #view-review [style*="min-width: 300px"],
+    #view-admin [style*="min-width: 200px"],
+    #view-admin-dashboard [style*="min-width: 200px"] {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        width: 100% !important;
+        flex: 1 1 100% !important;
+    }
+
+    /* Scoped horizontal scroll for Admin & Dashboard tables */
+    .table-container,
+    .table-responsive,
+    #view-admin .data-table-wrap,
+    #view-admin-dashboard .data-table-wrap,
+    #view-dashboard .data-table-wrap {
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    #adminCorrectionsTable,
+    #corridorTable,
+    #workloadTable,
+    #adminUsersTable {
+        display: block;
+        width: 100%;
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    /* Lifecycle Stepper: keep all 4 canonical stages legible without overflow down to 320px */
+    .tracking-stepper {
+        gap: 0.2rem;
+    }
+
+    .tracking-step {
+        min-width: 0;
+        flex: 1 1 0;
+        padding: 0 2px;
+    }
+
+    .tracking-step-title {
+        font-size: 0.72rem;
+        line-height: 1.2;
+        text-align: center;
+        overflow-wrap: break-word;
+    }
+
+    .tracking-step-sub {
+        font-size: 0.64rem;
+        line-height: 1.15;
+        text-align: center;
+        overflow-wrap: break-word;
+    }
+
+    /* Keep modals within visible mobile viewport with independent internal scrolling */
+    .modal-content,
+    .modal-card,
+    .modal-dialog {
+        width: calc(100vw - 1.25rem) !important;
+        max-width: calc(100vw - 1.25rem) !important;
+        max-height: 92vh;
+        max-height: 92dvh;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        box-sizing: border-box;
+    }
+
+    /* Map filter & legend controls wrap cleanly on mobile */
+    .map-filters-bar,
+    .map-toolbar,
+    .filter-bar,
+    .admin-filter-row {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .map-filters-bar select,
+    .map-filters-bar input,
+    .map-toolbar select,
+    .filter-bar select,
+    .filter-bar input {
+        min-width: 0;
+        max-width: 100%;
+        flex: 1 1 140px;
+    }
+
+    /* Wrap long case IDs, emails, and coordinates safely inside cards */
+    .tracking-active-card code,
+    .tracking-info-box span,
+    .tracking-info-box strong,
+    .auth-card input,
+    .auth-card button {
+        max-width: 100%;
+        overflow-wrap: anywhere;
+    }
+}
+
+@media (max-width: 430px) {
+    .tracking-step-title {
+        font-size: 0.66rem;
+    }
+
+    .tracking-step-sub {
+        font-size: 0.6rem;
+    }
+
+    .notebook-drawer-tabs {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        flex-wrap: nowrap;
+        gap: 0.25rem !important;
+        padding: 0 0.5rem !important;
+    }
+
+    .notebook-drawer-tabs .notebook-tab-btn {
+        white-space: nowrap;
+        padding: 0.55rem 0.5rem !important;
+        font-size: 0.74rem !important;
     }
 }

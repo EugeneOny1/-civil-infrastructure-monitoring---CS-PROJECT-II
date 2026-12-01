@@ -351,7 +351,7 @@ const App = {
                 this.pending2FA = null;
                 this.activeSessionUserId = null;
                 this.resetUserScopedUIState();
-                try { localStorage.setItem('infravision_session_epoch', String(Date.now())); } catch (_) {}
+                try { localStorage.setItem('infravision_session_epoch', String(Date.now())); } catch (_) { }
                 this.updateSessionUI();
                 this.showToast('Logged out successfully.');
                 this.navigateTo('view-landing');
@@ -801,7 +801,7 @@ const App = {
     routeUserAfterAuth(user) {
         if (!user) return;
         this.syncSessionIdentity(user);
-        try { localStorage.setItem('infravision_session_epoch', String(Date.now())); } catch (_) {}
+        try { localStorage.setItem('infravision_session_epoch', String(Date.now())); } catch (_) { }
         const pendingView = sessionStorage.getItem('pendingPostAuthView');
         const pendingReportId = sessionStorage.getItem('pendingPostAuthReportId');
         if (pendingView === 'view-profile') {
@@ -1005,9 +1005,11 @@ const App = {
         } else if (viewId === 'view-dashboard') {
             if (window.Dashboard) window.Dashboard.loadDashboardData();
         } else if (viewId === 'view-review') {
-            const reportId = params?.reportId || window.Review.targetReportId;
-            if (window.Review) window.Review.loadCaseworkList(reportId);
-            window.Review.targetReportId = null;
+            const reportId = (typeof params === 'string' ? params : params?.reportId) || window.Review?.targetReportId || null;
+            if (window.Review) {
+                window.Review.targetReportId = null;
+                window.Review.loadCaseworkList(reportId);
+            }
         } else if (viewId === 'view-admin-dashboard') {
             this.loadAdminDashboard();
         } else if (viewId === 'view-admin') {
@@ -1294,13 +1296,15 @@ const App = {
             ? `${((ai.bounding_box[2] - ai.bounding_box[0]) * (ai.bounding_box[3] - ai.bounding_box[1]) * 100).toFixed(1)}%`
             : '—';
         const imgUrl = item.image_url ? (window.Api.resolveImageUrl(item.image_url)) : (rep.metadata?.image_url ? window.Api.resolveImageUrl(rep.metadata.image_url) : '');
-        const lat = rep.metadata?.latitude || (rep.latitude || null);
-        const lng = rep.metadata?.longitude || (rep.longitude || null);
+        const _parseCoord = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))) ? Number(v) : null;
+        const _geoCoords = Array.isArray(rep.location?.coordinates) && rep.location.coordinates.length >= 2 ? rep.location.coordinates : null;
+        const lat = _parseCoord(rep.latitude) ?? _parseCoord(rep.metadata?.latitude) ?? _parseCoord(rep.coordinates?.lat) ?? _parseCoord(rep.metadata?.coordinates?.lat) ?? _parseCoord(item.asset?.coordinates?.lat) ?? (_geoCoords ? _parseCoord(_geoCoords[1]) : null);
+        const lng = _parseCoord(rep.longitude) ?? _parseCoord(rep.metadata?.longitude) ?? _parseCoord(rep.coordinates?.lng) ?? _parseCoord(rep.metadata?.coordinates?.lng) ?? _parseCoord(item.asset?.coordinates?.lng) ?? (_geoCoords ? _parseCoord(_geoCoords[0]) : null);
         const rawDisplayId = rep.display_id || (rep.report_id ? `#REP-${rep.report_id.slice(-6).toUpperCase()}` : `#REP-${String(rep._id).slice(-6).toUpperCase()}`);
         const displayId = rawDisplayId.startsWith('#') ? rawDisplayId : '#' + rawDisplayId;
 
-        // Stages: 1: Received, 2: Under Review, 3: Verified, 4: Resolved
-        const stages = ['Received', 'Under Review', 'Verified', 'Resolved'];
+        // Canonical lifecycle stages: 1: Received, 2: Verified, 3: Under Review, 4: Resolved
+        const stages = ['Received', 'Verified', 'Under Review', 'Resolved'];
         const currentIdx = stages.indexOf(status) >= 0 ? stages.indexOf(status) : 0;
         const fillPercent = (currentIdx / 3) * 100;
 
@@ -1308,13 +1312,13 @@ const App = {
         let whatHappensNext = '';
         if (status === 'Received') {
             stageSummary = 'Report received and registered into the defect monitoring pipeline.';
-            whatHappensNext = 'Your defect report is queued for engineering evaluation. An accredited civil engineer will inspect the photographic evidence, analyze relative severity, and assign inspection priority.';
-        } else if (status === 'Under Review') {
-            stageSummary = 'Active engineering inspection and severity assessment in progress.';
-            whatHappensNext = 'An accredited civil engineer is actively assessing this defect, evaluating visual extent, and determining maintenance priority or dispatch requirements.';
+            whatHappensNext = 'Your defect report is queued for engineering verification. An accredited civil engineer will validate the photographic evidence and AI defect assessment.';
         } else if (status === 'Verified') {
             stageSummary = 'Defect confirmed and officially validated by an accredited civil engineer.';
-            whatHappensNext = 'Engineering validation is complete. Remediation or maintenance has been recommended and logged for infrastructure asset servicing.';
+            whatHappensNext = 'Engineering validation is complete. The report will proceed to Under Review for detailed field inspection, compliance checks, and maintenance planning.';
+        } else if (status === 'Under Review') {
+            stageSummary = 'Professional inspection and compliance assessment in progress.';
+            whatHappensNext = 'An accredited civil engineer is actively conducting the field inspection, evaluating defect extent, and preparing remediation and closure requirements.';
         } else if (status === 'Resolved') {
             stageSummary = 'Defect remediation verified complete. Case officially closed.';
             whatHappensNext = 'Remediation and site maintenance have addressed this defect. The infrastructure record is archived as resolved.';
@@ -1366,14 +1370,14 @@ const App = {
                         <span class="tracking-step-sub">Registered</span>
                     </div>
                     <div class="tracking-step ${currentIdx > 1 ? 'completed' : (currentIdx === 1 ? 'active' : 'upcoming')}">
-                        <div class="tracking-step-node"><i class='bx ${currentIdx > 1 ? 'bx-check' : 'bx-time'}'></i></div>
-                        <span class="tracking-step-title">2. Under Review</span>
-                        <span class="tracking-step-sub">Assessing</span>
+                        <div class="tracking-step-node"><i class='bx ${currentIdx > 1 ? 'bx-check' : 'bx-badge-check'}'></i></div>
+                        <span class="tracking-step-title">2. Verified</span>
+                        <span class="tracking-step-sub">Validated</span>
                     </div>
                     <div class="tracking-step ${currentIdx > 2 ? 'completed' : (currentIdx === 2 ? 'active' : 'upcoming')}">
-                        <div class="tracking-step-node"><i class='bx ${currentIdx > 2 ? 'bx-check' : 'bx-badge-check'}'></i></div>
-                        <span class="tracking-step-title">3. Verified</span>
-                        <span class="tracking-step-sub">Validated</span>
+                        <div class="tracking-step-node"><i class='bx ${currentIdx > 2 ? 'bx-check' : 'bx-time'}'></i></div>
+                        <span class="tracking-step-title">3. Under Review</span>
+                        <span class="tracking-step-sub">Inspecting</span>
                     </div>
                     <div class="tracking-step ${currentIdx === 3 ? 'completed active' : 'upcoming'}">
                         <div class="tracking-step-node"><i class='bx ${currentIdx === 3 ? 'bx-check-double' : 'bx-check-circle'}'></i></div>
@@ -1425,14 +1429,14 @@ const App = {
 
                 <!-- Section 24: Show on Map Action & Citizen Report Correction Request -->
                 ${(() => {
-                    const latestCorr = item.latest_correction_request || null;
-                    const isPendingCorr = latestCorr && latestCorr.status === 'Pending';
-                    let corrBoxHtml = '';
-                    if (latestCorr) {
-                        const cStatus = latestCorr.status || 'Pending';
-                        const cSlug = cStatus.toLowerCase();
-                        const cFields = (latestCorr.changed_fields || []).join(', ');
-                        corrBoxHtml = `
+                const latestCorr = item.latest_correction_request || null;
+                const isPendingCorr = latestCorr && latestCorr.status === 'Pending';
+                let corrBoxHtml = '';
+                if (latestCorr) {
+                    const cStatus = latestCorr.status || 'Pending';
+                    const cSlug = cStatus.toLowerCase();
+                    const cFields = (latestCorr.changed_fields || []).join(', ');
+                    corrBoxHtml = `
                             <div class="correction-status-box ${cSlug}">
                                 <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
                                     <strong><i class='bx bx-edit-alt'></i> Correction Request: ${cStatus}</strong>
@@ -1443,8 +1447,8 @@ const App = {
                                 ${cStatus === 'Approved' ? `<div style="margin-top:3px; font-size:0.75rem;">Approved metadata changes have been applied; original values are archived in audit history.</div>` : ''}
                             </div>
                         `;
-                    }
-                    return `
+                }
+                return `
                         ${corrBoxHtml}
                         <div style="display:flex; flex-wrap:wrap; gap:0.5rem; margin-top:0.5rem;">
                             ${(lat !== null && lng !== null && lat !== undefined && lng !== undefined) ? `
@@ -1457,7 +1461,7 @@ const App = {
                             </button>
                         </div>
                     `;
-                })()}
+            })()}
             </div>
         `;
 
@@ -1595,7 +1599,7 @@ const App = {
                         }
                     } else if (reportId) {
                         if (this.currentUser?.role === 'engineer') {
-                            this.navigateTo('view-review', reportId);
+                            this.navigateTo('view-review', { reportId });
                         } else if (this.currentUser?.role === 'admin') {
                             this.navigateTo('view-admin');
                         } else {
@@ -3104,7 +3108,7 @@ const App = {
 
     destroyAdminCorrectionMiniMap() {
         if (this.adminCorrectionMiniMap) {
-            try { this.adminCorrectionMiniMap.remove(); } catch (_) {}
+            try { this.adminCorrectionMiniMap.remove(); } catch (_) { }
             this.adminCorrectionMiniMap = null;
         }
     },
@@ -3153,7 +3157,7 @@ const App = {
             map.fitBounds(L.latLngBounds(pts).pad(0.45), { maxZoom: 17 });
         }
         this.adminCorrectionMiniMap = map;
-        setTimeout(() => { try { map.invalidateSize(); } catch (_) {} }, 150);
+        setTimeout(() => { try { map.invalidateSize(); } catch (_) { } }, 150);
     },
 
     closeAdminCorrectionModal() {

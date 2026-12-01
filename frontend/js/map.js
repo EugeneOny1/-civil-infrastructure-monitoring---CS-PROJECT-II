@@ -266,6 +266,16 @@ const DefectMap = {
             // Sync initial hotspot button and legend state
             this.syncHotspotButtonState();
 
+            // Prevent taps, touches, or scrolls inside an open popup from propagating to the
+            // map container and accidentally closing the popup on mobile browsers (Android Chrome)
+            this.map.on('popupopen', (e) => {
+                const popupEl = e?.popup?.getElement?.();
+                if (popupEl && typeof L !== 'undefined' && L.DomEvent) {
+                    L.DomEvent.disableClickPropagation(popupEl);
+                    L.DomEvent.disableScrollPropagation(popupEl);
+                }
+            });
+
             // Zoom-aware dynamic heatmap adaptation
             this.map.on('zoomend', () => {
                 this.updateZoomAwareHeatmap();
@@ -373,7 +383,7 @@ const DefectMap = {
         if (this.map) {
             setTimeout(() => {
                 try {
-                    this.map.invalidateSize();
+                    this.map.invalidateSize({ pan: false });
                     if (this.heatLayer && typeof this.heatLayer._reset === 'function') {
                         this.heatLayer._reset();
                     }
@@ -808,7 +818,13 @@ const DefectMap = {
 
             // Individual defect report popup
             const popupContent = this.createPopupContent(point);
-            marker.bindPopup(popupContent, { maxWidth: 320, className: 'leaflet-custom-popup' });
+            marker.bindPopup(popupContent, {
+                maxWidth: 320,
+                autoPan: true,
+                autoPanPaddingTopLeft: [16, 64],
+                autoPanPaddingBottomRight: [16, 24],
+                className: 'leaflet-custom-popup'
+            });
 
             markers.push(marker);
 
@@ -988,12 +1004,12 @@ const DefectMap = {
                 </div>
             `;
 
-            marker.bindPopup(popupHtml, { maxWidth: 320, className: 'leaflet-custom-popup' });
-
-            // Section 17: Direct map marker click handling opens advisory
-            const advId = adv.advisory_id || adv._id || adv.report_id;
-            marker.on('click', () => {
-                this.openSafetyAdvisory(adv.advisory_id || adv._id, adv.report_id, lat, lng);
+            marker.bindPopup(popupHtml, {
+                maxWidth: 320,
+                autoPan: true,
+                autoPanPaddingTopLeft: [16, 64],
+                autoPanPaddingBottomRight: [16, 24],
+                className: 'leaflet-custom-popup'
             });
 
             this.advisoriesLayer.addLayer(marker);

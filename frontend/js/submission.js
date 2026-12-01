@@ -864,6 +864,33 @@ const Submission = {
             return;
         }
 
+        const isValidCoordPair = (coords) => {
+            if (!coords) return false;
+            const lat = Number(coords.latitude);
+            const lng = Number(coords.longitude);
+            return Number.isFinite(lat) && Number.isFinite(lng) &&
+                lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 &&
+                !(lat === 0 && lng === 0);
+        };
+
+        const activeRelChoice = this.selectedFiles.length > 1
+            ? (document.querySelector('input[name="multiImageRelationship"]:checked')?.value || 'same_defect')
+            : 'single';
+
+        if (activeRelChoice === 'multi_defect') {
+            const missingObsIndex = this.selectedFiles.findIndex((_, idx) => {
+                const obsCoords = this.observationLocations[idx];
+                return !isValidCoordPair(obsCoords) && !isValidCoordPair(this.selectedCoordinates);
+            });
+            if (missingObsIndex !== -1) {
+                window.App.showToast(`Please tag geographic coordinates on the map for Photo ${missingObsIndex + 1} (or tag a shared location) before submitting.`, true);
+                return;
+            }
+        } else if (!isValidCoordPair(this.selectedCoordinates)) {
+            window.App.showToast("Please tag the exact geographic location on the map using 'Tag Location' before submitting.", true);
+            return;
+        }
+
         const sizeCheck = this.validateTotalUploadSize(this.selectedFiles);
         if (!sizeCheck.valid) {
             window.App.showToast(sizeCheck.message, true);
